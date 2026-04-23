@@ -1,0 +1,6 @@
+// Base build settings shared by Debug and Release.
+// Pulls in Secrets.xcconfig if it exists (gitignored).
+// $(MAPY_API_KEY) in Info.plist is substituted automatically during the
+// standard "Process Info.plist" build phase.
+
+#include? "Secrets.xcconfig"

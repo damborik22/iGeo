@@ -1,0 +1,35 @@
+## macOS / Finder
+.DS_Store
+.AppleDouble
+.LSOverride
+
+## Xcode
+build/
+DerivedData/
+*.xcuserdata/
+*.xcuserstate
+xcuserdata/
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+## Generated Xcode project (regenerate with `xcodegen generate`)
+CgeoIOS.xcodeproj/
+*.xcworkspace/
+
+## Swift Package Manager
+.build/
+.swiftpm/
+Packages/
+Package.resolved
+.package.resolved
+
+## Secrets (API keys live here, never committed)
+Configs/Secrets.xcconfig
+
+## CocoaPods / Carthage (not used, just in case)
+Pods/
+Carthage/Build/
