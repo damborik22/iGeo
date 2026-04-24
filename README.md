@@ -20,7 +20,7 @@ Uses **Mapy.com** outdoor tiles and (planned) HTML scraping of **geocaching.com*
 | 9. `GCParser` (port c:geo selectors to SwiftSoup) | Done |
 | 10. Live map search against geocaching.com bbox | Done |
 | 11. Compass navigation screen | Done |
-| 12. **Log submission with offline queue** | Next |
+| 12. Log submission with offline queue | Done |
 
 See [`docs/PLAN.md`](docs/PLAN.md) for design decisions, conventions, and the
 implementation plan for the next steps.

@@ -7,6 +7,7 @@ struct CacheDetailView: View {
     @State private var showHint = false
     @State private var isRefreshing = false
     @State private var refreshError: String?
+    @State private var showLogSheet = false
 
     var body: some View {
         Form {
@@ -46,6 +47,28 @@ struct CacheDetailView: View {
                 }
             }
 
+            Section {
+                Button {
+                    showLogSheet = true
+                } label: {
+                    Label("Log this cache", systemImage: "square.and.pencil")
+                }
+
+                if !cache.logs.isEmpty {
+                    ForEach(cache.logs.sorted(by: { $0.loggedAt > $1.loggedAt })) { log in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(log.type.rawValue).font(.caption.bold())
+                                Spacer()
+                                Text(statusLabel(log.status)).font(.caption2).foregroundStyle(.secondary)
+                            }
+                            Text(log.loggedAt, style: .date).font(.caption2).foregroundStyle(.secondary)
+                            Text(log.text).font(.footnote)
+                        }
+                    }
+                }
+            }
+
             if !cache.waypoints.isEmpty {
                 Section("Waypoints") {
                     ForEach(cache.waypoints) { wp in
@@ -79,6 +102,18 @@ struct CacheDetailView: View {
             Button("OK") { refreshError = nil }
         } message: {
             Text(refreshError ?? "")
+        }
+        .sheet(isPresented: $showLogSheet) {
+            LogSubmissionView(cache: cache)
+        }
+    }
+
+    private func statusLabel(_ status: LogStatus) -> String {
+        switch status {
+        case .draft: "Draft"
+        case .pendingUpload: "Pending upload"
+        case .uploaded: "Uploaded"
+        case .imported: "Imported"
         }
     }
 

@@ -13,5 +13,9 @@ enum GCEndpoints {
 
     static let mapSearch = URL(string: "https://www.geocaching.com/api/proxy/web/search/v2")!
 
+    static func postLogURL(code: String) -> URL {
+        URL(string: "https://www.geocaching.com/api/proxy/web/v1/geocache/\(code)/GeocacheLog")!
+    }
+
     static let userAgent = "cgeo-ios/0.1 (+personal)"
 }

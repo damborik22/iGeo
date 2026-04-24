@@ -120,6 +120,64 @@ actor GCClient {
         return try GCMapSearch.decode(data)
     }
 
+    struct LogPayload: Sendable {
+        var code: String
+        var type: LogType
+        var text: String
+        var loggedAt: Date
+    }
+
+    func postLog(_ payload: LogPayload) async throws {
+        guard isSignedIn() else {
+            throw GCAuthError.invalidCredentials
+        }
+
+        let body: [String: Any] = [
+            "logType": groundspeakLogTypeID(payload.type),
+            "logDate": Self.isoDateFormatter.string(from: payload.loggedAt),
+            "logText": payload.text,
+            "usedFavoritePoint": false,
+            "trackables": []
+        ]
+
+        let json = try JSONSerialization.data(withJSONObject: body)
+
+        var request = URLRequest(url: GCEndpoints.postLogURL(code: payload.code))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(GCEndpoints.base.absoluteString, forHTTPHeaderField: "Origin")
+        request.setValue(GCEndpoints.cacheURL(code: payload.code).absoluteString, forHTTPHeaderField: "Referer")
+        request.httpBody = json
+
+        let (_, response) = try await send(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw GCAuthError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw GCAuthError.httpStatus(http.statusCode)
+        }
+    }
+
+    private func groundspeakLogTypeID(_ type: LogType) -> Int {
+        switch type {
+        case .found: 2
+        case .didNotFind: 3
+        case .note: 4
+        case .needsArchived: 7
+        case .willAttend: 9
+        case .attended: 10
+        case .needsMaintenance: 45
+        case .ownerMaintenance: 46
+        }
+    }
+
+    private static let isoDateFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
     func fetchCache(code: String) async throws -> GCParsedCache {
         var request = URLRequest(url: GCEndpoints.cacheURL(code: code))
         request.httpMethod = "GET"

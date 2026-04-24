@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct RootView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showGPXPicker = false
 
     var body: some View {
@@ -43,6 +44,14 @@ struct RootView: View {
                 } catch {
                     print("Import failed for \(url.lastPathComponent): \(error)")
                 }
+            }
+        }
+        .task {
+            await GCLogQueue.flushPending(in: context)
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                Task { await GCLogQueue.flushPending(in: context) }
             }
         }
     }

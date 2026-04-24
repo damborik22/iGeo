@@ -99,6 +99,8 @@ See `README.md` "Status" table for the human-readable list. In code terms:
 | `CgeoIOS/Data/Sources/GC/GCCacheStore.swift` | `@MainActor` upsert from parsed DTO + search-result summary upsert (preserves description/hint) |
 | `CgeoIOS/Data/Sources/GC/GCMapSearch.swift` | `GCBoundingBox`, `GCSearchResult`, JSON decode for search/v2 |
 | `CgeoIOS/Features/Compass/CompassView.swift` | Heading-aware compass with bearing + distance to a target |
+| `CgeoIOS/Data/Sources/GC/GCLogQueue.swift` | Enqueue `LogEntry` as `pendingUpload`, flush pending via `GCClient.postLog` |
+| `CgeoIOS/Features/Logs/LogSubmissionView.swift` | Compose + submit a log; wired from `CacheDetailView` |
 | `CgeoIOS/Features/Settings/LoginView.swift` | Settings tab: sign-in form + sign-out |
 | `CgeoIOS/Features/CacheDetail/CacheDetailView.swift` | "Refresh from gc.com" toolbar button hooked to fetchCache + upsert |
 
