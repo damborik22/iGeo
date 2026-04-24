@@ -88,6 +88,38 @@ actor GCClient {
         clearCookies()
     }
 
+    func searchMap(bbox: GCBoundingBox, take: Int = 500) async throws -> [GCSearchResult] {
+        guard isSignedIn() else {
+            throw GCAuthError.invalidCredentials
+        }
+
+        var components = URLComponents(url: GCEndpoints.mapSearch, resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "box", value: bbox.boxParameter),
+            URLQueryItem(name: "take", value: String(take)),
+            URLQueryItem(name: "skip", value: "0"),
+            URLQueryItem(name: "asc", value: "true"),
+            URLQueryItem(name: "sort", value: "distance")
+        ]
+        guard let url = components.url else {
+            throw GCAuthError.invalidResponse
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(GCEndpoints.base.absoluteString, forHTTPHeaderField: "Referer")
+
+        let (data, response) = try await send(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw GCAuthError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw GCAuthError.httpStatus(http.statusCode)
+        }
+        return try GCMapSearch.decode(data)
+    }
+
     func fetchCache(code: String) async throws -> GCParsedCache {
         var request = URLRequest(url: GCEndpoints.cacheURL(code: code))
         request.httpMethod = "GET"

@@ -12,6 +12,9 @@ struct MapScreen: View {
     @State private var mapSet: MapySet = .outdoor
     @State private var pendingCoordinate: CLLocationCoordinate2D?
     @State private var showAddWaypointSheet = false
+    @State private var searchTask: Task<Void, Never>?
+    @State private var lastSearchedBox: GCBoundingBox?
+    @State private var isSearching = false
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -22,6 +25,9 @@ struct MapScreen: View {
                 onLongPress: { coord in
                     pendingCoordinate = coord
                     showAddWaypointSheet = true
+                },
+                onRegionChange: { bbox in
+                    scheduleSearch(for: bbox)
                 }
             )
             .ignoresSafeArea()
@@ -65,6 +71,41 @@ struct MapScreen: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            if isSearching {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Searching geocaching.com…").font(.caption)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.top, 4)
+            }
+        }
+    }
+
+    private func scheduleSearch(for bbox: GCBoundingBox) {
+        guard GCClient.shared.isSignedIn() else { return }
+        searchTask?.cancel()
+        searchTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            guard bbox != lastSearchedBox else { return }
+            lastSearchedBox = bbox
+            await runSearch(bbox)
+        }
+    }
+
+    private func runSearch(_ bbox: GCBoundingBox) async {
+        isSearching = true
+        defer { isSearching = false }
+        do {
+            let results = try await GCClient.shared.searchMap(bbox: bbox)
+            try GCCacheStore.upsertSearchResults(results, into: context)
+        } catch {
+            print("Map search failed: \(error.localizedDescription)")
+        }
     }
 }
 
@@ -73,8 +114,11 @@ struct MapViewRepresentable: UIViewRepresentable {
     let caches: [Cache]
     let waypoints: [Waypoint]
     let onLongPress: (CLLocationCoordinate2D) -> Void
+    let onRegionChange: (GCBoundingBox) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onLongPress: onLongPress) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onLongPress: onLongPress, onRegionChange: onRegionChange)
+    }
 
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
@@ -111,9 +155,23 @@ struct MapViewRepresentable: UIViewRepresentable {
         var mapView: MKMapView?
         private var tileOverlay: MapyTileOverlay?
         private let onLongPress: (CLLocationCoordinate2D) -> Void
+        private let onRegionChange: (GCBoundingBox) -> Void
 
-        init(onLongPress: @escaping (CLLocationCoordinate2D) -> Void) {
+        init(
+            onLongPress: @escaping (CLLocationCoordinate2D) -> Void,
+            onRegionChange: @escaping (GCBoundingBox) -> Void
+        ) {
             self.onLongPress = onLongPress
+            self.onRegionChange = onRegionChange
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            let region = mapView.region
+            let neLat = region.center.latitude + region.span.latitudeDelta / 2
+            let swLat = region.center.latitude - region.span.latitudeDelta / 2
+            let neLon = region.center.longitude + region.span.longitudeDelta / 2
+            let swLon = region.center.longitude - region.span.longitudeDelta / 2
+            onRegionChange(GCBoundingBox(neLat: neLat, neLon: neLon, swLat: swLat, swLon: swLon))
         }
 
         func installOverlay(on map: MKMapView, mapSet: MapySet) {

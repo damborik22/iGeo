@@ -46,6 +46,50 @@ enum GCCacheStore {
     }
 
     @MainActor
+    static func upsertSearchResults(_ results: [GCSearchResult], into context: ModelContext) throws {
+        guard !results.isEmpty else { return }
+        let codes = results.map(\.code)
+        let descriptor = FetchDescriptor<Cache>(predicate: #Predicate { codes.contains($0.code) })
+        let existing = try context.fetch(descriptor)
+        let existingByCode = Dictionary(existing.map { ($0.code, $0) }, uniquingKeysWith: { first, _ in first })
+
+        for result in results {
+            if let cache = existingByCode[result.code] {
+                cache.name = result.name
+                cache.type = result.type
+                cache.size = result.size
+                cache.latitude = result.latitude
+                cache.longitude = result.longitude
+                cache.difficulty = result.difficulty
+                cache.terrain = result.terrain
+                cache.found = result.found
+                cache.disabled = result.disabled
+                cache.archived = result.archived
+                if cache.owner == nil { cache.owner = result.owner }
+                // Preserve existing description / hint / hiddenOn / lastFetched
+            } else {
+                let cache = Cache(
+                    code: result.code,
+                    name: result.name,
+                    type: result.type,
+                    size: result.size,
+                    origin: .geocachingCom,
+                    latitude: result.latitude,
+                    longitude: result.longitude,
+                    difficulty: result.difficulty,
+                    terrain: result.terrain,
+                    owner: result.owner,
+                    disabled: result.disabled,
+                    archived: result.archived,
+                    found: result.found
+                )
+                context.insert(cache)
+            }
+        }
+        try context.save()
+    }
+
+    @MainActor
     private static func mergeWaypoints(_ parsed: [GCParsedWaypoint], into cache: Cache) {
         guard !parsed.isEmpty else { return }
         let existingByName = Dictionary(cache.waypoints.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })

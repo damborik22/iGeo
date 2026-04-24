@@ -18,8 +18,8 @@ Uses **Mapy.com** outdoor tiles and (planned) HTML scraping of **geocaching.com*
 | 7. Cache list + detail (ROT13 hint) | Done |
 | 8. `GCClient` (login + cookie jar) | Done |
 | 9. `GCParser` (port c:geo selectors to SwiftSoup) | Done |
-| 10. **Live map search against geocaching.com bbox** | Next |
-| 11. Compass navigation screen | Pending |
+| 10. Live map search against geocaching.com bbox | Done |
+| 11. **Compass navigation screen** | Next |
 | 12. Log submission with offline queue | Pending |
 
 See [`docs/PLAN.md`](docs/PLAN.md) for design decisions, conventions, and the

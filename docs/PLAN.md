@@ -96,7 +96,8 @@ See `README.md` "Status" table for the human-readable list. In code terms:
 | `CgeoIOS/Data/Sources/GC/GCClient.swift` | `actor` with cookie-jar session, `signIn` / `isSignedIn` / `signOut` / `fetchCache` |
 | `CgeoIOS/Data/Sources/GC/GCParsedCache.swift` | Sendable DTOs returned by the parser |
 | `CgeoIOS/Data/Sources/GC/GCParser.swift` | SwiftSoup-based cache-page parser (selectors ported from c:geo) |
-| `CgeoIOS/Data/Sources/GC/GCCacheStore.swift` | `@MainActor` upsert from parsed DTO into SwiftData |
+| `CgeoIOS/Data/Sources/GC/GCCacheStore.swift` | `@MainActor` upsert from parsed DTO + search-result summary upsert (preserves description/hint) |
+| `CgeoIOS/Data/Sources/GC/GCMapSearch.swift` | `GCBoundingBox`, `GCSearchResult`, JSON decode for search/v2 |
 | `CgeoIOS/Features/Settings/LoginView.swift` | Settings tab: sign-in form + sign-out |
 | `CgeoIOS/Features/CacheDetail/CacheDetailView.swift` | "Refresh from gc.com" toolbar button hooked to fetchCache + upsert |
 
