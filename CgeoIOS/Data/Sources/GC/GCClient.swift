@@ -88,6 +88,24 @@ actor GCClient {
         clearCookies()
     }
 
+    func fetchCache(code: String) async throws -> GCParsedCache {
+        var request = URLRequest(url: GCEndpoints.cacheURL(code: code))
+        request.httpMethod = "GET"
+        request.setValue("text/html", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await send(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw GCAuthError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw GCAuthError.httpStatus(http.statusCode)
+        }
+        guard let html = String(data: data, encoding: .utf8) else {
+            throw GCAuthError.invalidResponse
+        }
+        return try GCParser.parseCachePage(html)
+    }
+
     func clearCookies() {
         guard let cookies = cookieStorage.cookies(for: GCEndpoints.base) else { return }
         for cookie in cookies {

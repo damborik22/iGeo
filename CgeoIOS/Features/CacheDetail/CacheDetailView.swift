@@ -1,8 +1,12 @@
 import SwiftUI
+import SwiftData
 
 struct CacheDetailView: View {
     let cache: Cache
+    @Environment(\.modelContext) private var context
     @State private var showHint = false
+    @State private var isRefreshing = false
+    @State private var refreshError: String?
 
     var body: some View {
         Form {
@@ -52,6 +56,36 @@ struct CacheDetailView: View {
         }
         .navigationTitle(cache.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task { await refresh() }
+                } label: {
+                    if isRefreshing {
+                        ProgressView()
+                    } else {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                }
+                .disabled(isRefreshing)
+            }
+        }
+        .alert("Refresh failed", isPresented: .init(get: { refreshError != nil }, set: { if !$0 { refreshError = nil } })) {
+            Button("OK") { refreshError = nil }
+        } message: {
+            Text(refreshError ?? "")
+        }
+    }
+
+    private func refresh() async {
+        isRefreshing = true
+        defer { isRefreshing = false }
+        do {
+            let parsed = try await GCClient.shared.fetchCache(code: cache.code)
+            try GCCacheStore.upsert(parsed, into: context)
+        } catch {
+            refreshError = error.localizedDescription
+        }
     }
 
     private func rot13(_ input: String) -> String {
