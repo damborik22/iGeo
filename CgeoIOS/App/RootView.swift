@@ -22,6 +22,11 @@ struct RootView: View {
                     }
             }
             .tabItem { Label("Caches", systemImage: "list.bullet") }
+
+            NavigationStack {
+                LoginView()
+            }
+            .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .fileImporter(
             isPresented: $showGPXPicker,

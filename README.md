@@ -16,7 +16,7 @@ Uses **Mapy.com** outdoor tiles and (planned) HTML scraping of **geocaching.com*
 | 5. GPX import (share sheet + file picker) | Done |
 | 6. CoreLocation wrapper (GPS + heading) | Done |
 | 7. Cache list + detail (ROT13 hint) | Done |
-| 8. **`GCClient` (login + cookie jar)** | Next |
+| 8. `GCClient` (login + cookie jar) | Done |
 | 9. **`GCParser` (port c:geo selectors to SwiftSoup)** | Next |
 | 10. Live map search against geocaching.com bbox | Next |
 | 11. Compass navigation screen | Pending |

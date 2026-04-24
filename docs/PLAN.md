@@ -91,6 +91,10 @@ See `README.md` "Status" table for the human-readable list. In code terms:
 | `CgeoIOS/Features/CacheList/CacheListView.swift` | List of caches |
 | `CgeoIOS/Features/CacheDetail/CacheDetailView.swift` | Detail + ROT13 hint |
 | `CgeoIOS/Features/Waypoints/AddWaypointSheet.swift` | New waypoint form |
+| `CgeoIOS/Core/Keychain.swift` | Generic-password Keychain wrapper + `GCCredentials` |
+| `CgeoIOS/Data/Sources/GC/GCEndpoints.swift` | gc.com URLs + shared User-Agent |
+| `CgeoIOS/Data/Sources/GC/GCClient.swift` | `actor` with cookie-jar session, `signIn` / `isSignedIn` / `signOut` |
+| `CgeoIOS/Features/Settings/LoginView.swift` | Settings tab: sign-in form + sign-out |
 
 ---
 
