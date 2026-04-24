@@ -22,6 +22,11 @@ struct CacheDetailView: View {
             Section("Coordinates") {
                 LabeledContent("Lat", value: String(format: "%.6f", cache.latitude))
                 LabeledContent("Lon", value: String(format: "%.6f", cache.longitude))
+                NavigationLink {
+                    CompassView(targetName: cache.name, targetCoordinate: cache.coordinate)
+                } label: {
+                    Label("Navigate", systemImage: "location.north.line")
+                }
             }
 
             if let short = cache.shortDescription, !short.isEmpty {

@@ -3,7 +3,7 @@ import CoreLocation
 import Observation
 
 @Observable
-final class LocationManager: NSObject, CLLocationManagerDelegate {
+final class LocationManager: NSObject, CLLocationManagerDelegate, @unchecked Sendable {
     private let manager = CLLocationManager()
 
     var authorizationStatus: CLAuthorizationStatus = .notDetermined
