@@ -26,7 +26,10 @@ struct CacheDetailView: View {
                 NavigationLink {
                     CompassView(targetName: cache.name, targetCoordinate: cache.coordinate)
                 } label: {
-                    Label("Navigate", systemImage: "location.north.line")
+                    Label("Compass", systemImage: "location.north.line")
+                }
+                Link(destination: MapyHandoff.pointURL(cache.coordinate)) {
+                    Label("Open in Mapy.com", systemImage: "map")
                 }
             }
 

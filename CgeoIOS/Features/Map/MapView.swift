@@ -9,7 +9,6 @@ struct MapScreen: View {
     @Query(filter: #Predicate<Waypoint> { $0.cache == nil })
     private var waypoints: [Waypoint]
 
-    @State private var mapSet: MapySet = .outdoor
     @State private var pendingCoordinate: CLLocationCoordinate2D?
     @State private var showAddWaypointSheet = false
     @State private var searchTask: Task<Void, Never>?
@@ -19,7 +18,6 @@ struct MapScreen: View {
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             MapViewRepresentable(
-                mapSet: mapSet,
                 caches: caches,
                 waypoints: waypoints,
                 onLongPress: { coord in
@@ -47,19 +45,6 @@ struct MapScreen: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .center)
             }
-        }
-        .safeAreaInset(edge: .top, alignment: .trailing) {
-            Picker("Map set", selection: $mapSet) {
-                ForEach(MapySet.allCases) { set in
-                    Text(set.displayName).tag(set)
-                }
-            }
-            .pickerStyle(.menu)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.ultraThinMaterial, in: Capsule())
-            .padding(.trailing, 12)
-            .padding(.top, 6)
         }
         .sheet(isPresented: $showAddWaypointSheet) {
             if let coord = pendingCoordinate {
@@ -110,7 +95,6 @@ struct MapScreen: View {
 }
 
 struct MapViewRepresentable: UIViewRepresentable {
-    let mapSet: MapySet
     let caches: [Cache]
     let waypoints: [Waypoint]
     let onLongPress: (CLLocationCoordinate2D) -> Void
@@ -128,7 +112,7 @@ struct MapViewRepresentable: UIViewRepresentable {
         map.showsScale = true
         map.pointOfInterestFilter = .excludingAll
         map.preferredConfiguration = MKStandardMapConfiguration(emphasisStyle: .muted)
-        context.coordinator.installOverlay(on: map, mapSet: mapSet)
+        context.coordinator.installOverlay(on: map)
 
         let longPress = UILongPressGestureRecognizer(
             target: context.coordinator,
@@ -146,7 +130,7 @@ struct MapViewRepresentable: UIViewRepresentable {
     }
 
     func updateUIView(_ map: MKMapView, context: Context) {
-        context.coordinator.installOverlay(on: map, mapSet: mapSet)
+        context.coordinator.installOverlay(on: map)
         context.coordinator.sync(caches: caches, waypoints: waypoints, on: map)
     }
 
@@ -174,12 +158,9 @@ struct MapViewRepresentable: UIViewRepresentable {
             onRegionChange(GCBoundingBox(neLat: neLat, neLon: neLon, swLat: swLat, swLon: swLon))
         }
 
-        func installOverlay(on map: MKMapView, mapSet: MapySet) {
-            if let existing = tileOverlay, existing.mapSet == mapSet { return }
-            if let existing = tileOverlay {
-                map.removeOverlay(existing)
-            }
-            let overlay = MapyTileOverlay(mapSet: mapSet, apiKey: Secrets.mapyAPIKey)
+        func installOverlay(on map: MKMapView) {
+            guard tileOverlay == nil else { return }
+            let overlay = MapyTileOverlay(apiKey: Secrets.mapyAPIKey)
             map.addOverlay(overlay, level: .aboveLabels)
             tileOverlay = overlay
         }
