@@ -26,6 +26,11 @@ configFiles:
   Debug: Configs/Shared.xcconfig
   Release: Configs/Shared.xcconfig
 
+packages:
+  SwiftSoup:
+    url: https://github.com/scinfu/SwiftSoup
+    from: 2.7.0
+
 targets:
   CgeoIOS:
     type: application
@@ -34,6 +39,8 @@ targets:
       - path: CgeoIOS
     resources:
       - path: CgeoIOS/Resources
+    dependencies:
+      - package: SwiftSoup
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cz.damborik.cgeoios

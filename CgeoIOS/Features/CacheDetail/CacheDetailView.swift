@@ -1,8 +1,13 @@
 import SwiftUI
+import SwiftData
 
 struct CacheDetailView: View {
     let cache: Cache
+    @Environment(\.modelContext) private var context
     @State private var showHint = false
+    @State private var isRefreshing = false
+    @State private var refreshError: String?
+    @State private var showLogSheet = false
 
     var body: some View {
         Form {
@@ -18,6 +23,11 @@ struct CacheDetailView: View {
             Section("Coordinates") {
                 LabeledContent("Lat", value: String(format: "%.6f", cache.latitude))
                 LabeledContent("Lon", value: String(format: "%.6f", cache.longitude))
+                NavigationLink {
+                    CompassView(targetName: cache.name, targetCoordinate: cache.coordinate)
+                } label: {
+                    Label("Navigate", systemImage: "location.north.line")
+                }
             }
 
             if let short = cache.shortDescription, !short.isEmpty {
@@ -37,6 +47,28 @@ struct CacheDetailView: View {
                 }
             }
 
+            Section {
+                Button {
+                    showLogSheet = true
+                } label: {
+                    Label("Log this cache", systemImage: "square.and.pencil")
+                }
+
+                if !cache.logs.isEmpty {
+                    ForEach(cache.logs.sorted(by: { $0.loggedAt > $1.loggedAt })) { log in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(log.type.rawValue).font(.caption.bold())
+                                Spacer()
+                                Text(statusLabel(log.status)).font(.caption2).foregroundStyle(.secondary)
+                            }
+                            Text(log.loggedAt, style: .date).font(.caption2).foregroundStyle(.secondary)
+                            Text(log.text).font(.footnote)
+                        }
+                    }
+                }
+            }
+
             if !cache.waypoints.isEmpty {
                 Section("Waypoints") {
                     ForEach(cache.waypoints) { wp in
@@ -52,6 +84,48 @@ struct CacheDetailView: View {
         }
         .navigationTitle(cache.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task { await refresh() }
+                } label: {
+                    if isRefreshing {
+                        ProgressView()
+                    } else {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                }
+                .disabled(isRefreshing)
+            }
+        }
+        .alert("Refresh failed", isPresented: .init(get: { refreshError != nil }, set: { if !$0 { refreshError = nil } })) {
+            Button("OK") { refreshError = nil }
+        } message: {
+            Text(refreshError ?? "")
+        }
+        .sheet(isPresented: $showLogSheet) {
+            LogSubmissionView(cache: cache)
+        }
+    }
+
+    private func statusLabel(_ status: LogStatus) -> String {
+        switch status {
+        case .draft: "Draft"
+        case .pendingUpload: "Pending upload"
+        case .uploaded: "Uploaded"
+        case .imported: "Imported"
+        }
+    }
+
+    private func refresh() async {
+        isRefreshing = true
+        defer { isRefreshing = false }
+        do {
+            let parsed = try await GCClient.shared.fetchCache(code: cache.code)
+            try GCCacheStore.upsert(parsed, into: context)
+        } catch {
+            refreshError = error.localizedDescription
+        }
     }
 
     private func rot13(_ input: String) -> String {
