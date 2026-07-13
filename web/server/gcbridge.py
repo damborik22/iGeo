@@ -108,6 +108,16 @@ def _detail_dict(cache):
     return d
 
 
+def _log_dict(log):
+    visited = getattr(log, "visited", None)
+    return {
+        "type": _enum_name(getattr(log, "type", None)),
+        "author": getattr(log, "author", None),
+        "date": str(visited) if visited else None,
+        "text": getattr(log, "text", None),
+    }
+
+
 def _record_summary(record):
     """Serialize a raw search/v2 record. Found/DNF read the boolean VALUES so
     both wire variants (key-only-when-true and always-present-bool) work."""
@@ -270,6 +280,21 @@ class GCBridge:
             except errors.LoadError as e:
                 raise GCError(502, "load_failed", f"Could not load {wp}: {e}") from e
             return _detail_dict(cache)
+
+        return self._call(run)
+
+    def logbook(self, wp, limit=10):
+        def run(gc):
+            try:
+                cache = gc.get_cache(wp.upper())
+                logs = []
+                for log in cache.load_logbook(limit=limit):
+                    logs.append(_log_dict(log))
+                return {"wp": wp.upper(), "logs": logs}
+            except errors.PMOnlyException as e:
+                raise GCError(403, "premium_only", f"{wp} is premium-only") from e
+            except errors.LoadError as e:
+                raise GCError(502, "logs_failed", f"Could not load logs for {wp}: {e}") from e
 
         return self._call(run)
 

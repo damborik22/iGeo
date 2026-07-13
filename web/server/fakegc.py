@@ -113,6 +113,33 @@ class FakeBridge:
         )
         return base
 
+    def logbook(self, wp, limit=10):
+        r = _rng("logs", wp.upper())
+        pool = [
+            ("found_it", ["TFTC!", "Found it quickly, thanks!", "Nice spot, great view.",
+                          "Číhnul jsem si a našel. Díky!", "Well hidden, took a while."]),
+            ("found_it", ["Great cache, favorite point!", "Easy find on my walk."]),
+            ("didnt_find_it", ["Couldn't find it, muggles around.", "DNF today, will retry.",
+                               "Searched 20 min, nothing. Might be missing?"]),
+            ("note", ["Dropped a trackable here.", "Container looks a bit wet."]),
+            ("needs_maintenance", ["Logbook full, needs a new one.", "Cache is damaged."]),
+        ]
+        logs = []
+        authors = ["brouk22", "geoteam_cz", "hiker_ondra", "cache_lover", "petra_k"]
+        day = 0
+        for i in range(min(limit, 8)):
+            weight = r.random()
+            entry = pool[0] if weight < 0.62 else (pool[2] if weight < 0.8 else r.choice(pool[3:]))
+            ltype, texts = entry
+            day += r.randint(3, 40)
+            logs.append({
+                "type": ltype,
+                "author": r.choice(authors),
+                "date": str(datetime.date(2025, 12, 31) - datetime.timedelta(days=day)),
+                "text": r.choice(texts),
+            })
+        return {"wp": wp.upper(), "logs": logs}
+
     def post_log(self, wp, log_type, text, date_str=None):
         entry = {
             "wp": wp.upper(),

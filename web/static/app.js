@@ -21,6 +21,22 @@ const TYPES = {
   giga_event:  { color: '#e53935', glyph: '★', label: 'Giga' },
   cito:        { color: '#e53935', glyph: '♻', label: 'CITO' },
 };
+const LOG_TYPES = {
+  found_it:            { g: '☺', c: '#3d9948', label: 'Found it' },
+  attended:            { g: '☺', c: '#3d9948', label: 'Attended' },
+  webcam_photo_taken:  { g: '☺', c: '#3d9948', label: 'Webcam photo' },
+  didnt_find_it:       { g: '☹', c: '#e53935', label: "Didn't find it" },
+  note:                { g: '✎', c: '#607d8b', label: 'Note' },
+  needs_maintenance:   { g: '🔧', c: '#f9a825', label: 'Needs maintenance' },
+  owner_maintenance:   { g: '🔧', c: '#3d9948', label: 'Owner maintenance' },
+  needs_archive:       { g: '⚠', c: '#e53935', label: 'Needs archived' },
+  temp_disable_listing:{ g: '✖', c: '#e53935', label: 'Disabled' },
+  enable_listing:      { g: '✔', c: '#3d9948', label: 'Enabled' },
+  publish_listing:     { g: '★', c: '#3d9948', label: 'Published' },
+  will_attend:         { g: '📅', c: '#26418f', label: 'Will attend' },
+};
+function logInfo(t) { return LOG_TYPES[t] || { g: '•', c: '#9e9e9e', label: t || 'Log' }; }
+
 const FILTER_CHIP_TYPES = ['traditional', 'multicache', 'mystery', 'letterbox', 'earthcache', 'virtual', 'wherigo', 'event'];
 const EVENT_ALIASES = { mega_event: 'event', giga_event: 'event', cito: 'event' };
 
@@ -608,6 +624,7 @@ const ICONS = {
   pen: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.2V21h3.8L17.9 9.9l-3.8-3.8L3 17.2zM20.7 7.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8 1.8-1.8z"/></svg>',
   flag: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 2v20h2v-8h10l-2.5-4L18 6H8V2H6z"/></svg>',
   compass: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm4.5 5.5-2.6 6.4-6.4 2.6 2.6-6.4 6.4-2.6z"/></svg>',
+  logs: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 5h16v2H4V5zm0 4h16v2H4V9zm0 4h10v2H4v-2zm0 4h10v2H4v-2z"/></svg>',
   mapy: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 14.5 9 2.5 2.5 0 0 1 12 11.5z"/></svg>',
 };
 
@@ -659,6 +676,13 @@ function renderDetail(d, flags) {
       <div class="rbody hidden" id="body-desc">
         ${d.summaryHtml ? `<p><i>${d.summaryHtml}</i></p>` : ''}${d.descriptionHtml || '<p class="note">No description stored.</p>'}
       </div>
+      <button class="drow" id="row-logs">
+        <span class="ric" style="background:#546e7a">${ICONS.logs}</span>
+        <span class="rlabel">Recent logs</span>
+        <span class="rmeta" id="logs-meta">${d.recentLogs ? logsSummary(d.recentLogs) : ''}</span>
+        <span class="chev">›</span>
+      </button>
+      <div class="rbody hidden" id="body-logs"><p class="note">Loading…</p></div>
       ${(d.waypoints || []).length ? `
         <button class="drow" id="row-wp">
           <span class="ric">${ICONS.flag}</span><span class="rlabel">Waypoints</span>
@@ -697,6 +721,14 @@ function renderDetail(d, flags) {
   toggleRow('row-desc', 'body-desc');
   toggleRow('row-wp', 'body-wp');
 
+  const logsRow = $('row-logs');
+  logsRow.onclick = () => {
+    logsRow.classList.toggle('open');
+    const body = $('body-logs');
+    body.classList.toggle('hidden');
+    if (!body.classList.contains('hidden') && !body.dataset.loaded) loadLogs(d, flags);
+  };
+
   $('d-log-btn').onclick = () => toggleLogForm(d);
   $('d-compass').onclick = () => {
     closeSheet();
@@ -719,6 +751,47 @@ function renderDetail(d, flags) {
     renderDetail(d, flags);
     refreshSaved();
   };
+}
+
+function logsSummary(logs) {
+  if (!logs || !logs.length) return '';
+  const info = logInfo(logs[0].type);
+  return `${info.g} ${esc(logs[0].date || '')}`;
+}
+
+function renderLogsInto(body, logs) {
+  if (!logs || !logs.length) { body.innerHTML = '<p class="note">No logs found.</p>'; return; }
+  body.innerHTML = logs.map((l) => {
+    const info = logInfo(l.type);
+    const txt = esc(l.text || '').replace(/\r?\n/g, '<br>');
+    return `<div class="log-entry">
+      <div class="log-head">
+        <span class="log-glyph" style="background:${info.c}">${info.g}</span>
+        <span class="log-auth">${esc(l.author || '?')}</span>
+        <span class="log-date">${esc(l.date || '')}</span>
+      </div>
+      ${txt ? `<div class="log-text">${txt}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+async function loadLogs(d, flags) {
+  const body = $('body-logs');
+  if (d.recentLogs) {                       // from a saved offline copy or earlier fetch
+    renderLogsInto(body, d.recentLogs);
+    body.dataset.loaded = '1';
+    return;
+  }
+  try {
+    const res = await api(`/api/cache/${d.wp}/logs?limit=10`);
+    d.recentLogs = res.logs || [];
+    renderLogsInto(body, d.recentLogs);
+    body.dataset.loaded = '1';
+    $('logs-meta').innerHTML = logsSummary(d.recentLogs);
+    if (flags.saved) await DB.saveCache(d);  // keep offline copy in sync
+  } catch (e) {
+    body.innerHTML = `<p class="error-text">Could not load logs: ${esc(e.message)}</p>`;
+  }
 }
 
 let logFormType = 'found_it';

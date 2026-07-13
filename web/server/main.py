@@ -83,6 +83,13 @@ def cache_detail(wp: str):
     return _run(lambda: bridge.cache_detail(wp))
 
 
+@app.get("/api/cache/{wp}/logs")
+def cache_logs(wp: str, limit: int = Query(10, ge=1, le=40)):
+    if not wp or len(wp) > 16 or not wp.upper().startswith("GC"):
+        raise HTTPException(400, detail={"code": "bad_wp", "message": "expected a GC code"})
+    return _run(lambda: bridge.logbook(wp, limit))
+
+
 class LogRequest(BaseModel):
     wp: str
     type: str
