@@ -17,7 +17,44 @@ pan, cache detail with hint + waypoints, log submission with an offline queue,
 compass navigation, "save offline" caches in the browser's IndexedDB, and
 visited map tiles cached for offline use.
 
-## 1. Raspberry Pi setup (one time, ~20 minutes)
+The server runs on **any computer with Python 3.9+** — a Raspberry Pi, a
+Windows/Mac/Linux PC, a NAS, or a small cloud VM. Sections 1a/1b show the two
+common setups; everything after that is identical.
+
+### Do I need it running while I'm out caching?
+
+Only for *live* map search and instant log upload. Everything else works
+offline thanks to the PWA: the app itself opens from the phone's cache,
+"saved offline" caches and visited map tiles are stored on the phone, GPS and
+compass are local, and logs you write queue up and upload automatically the
+next time the server is reachable. So a PC that's only on while you're at
+home gives you the classic c:geo workflow: **browse the area and save caches
+in the evening, hunt them offline during the day, logs sync when you're back.**
+If you want live search in the field, the machine just has to stay on (or use
+a Pi/VPS later — nothing else changes).
+
+## 1a. PC setup (Windows / macOS / Linux)
+
+```powershell
+# Windows (PowerShell). Install Python from python.org first (check "Add to PATH").
+git clone https://github.com/damborik22/iOS_geo.git
+cd iOS_geo\web
+py -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+copy .env.example .env
+notepad .env                       # fill in GC_USERNAME, GC_PASSWORD, MAPY_API_KEY
+.venv\Scripts\uvicorn server.main:app --host 127.0.0.1 --port 8747
+```
+
+On macOS/Linux the commands are the same as the Pi section below (venv, pip,
+`.env`, uvicorn). To start it automatically: Windows Task Scheduler ("At log
+on", run the uvicorn command above), macOS `launchd`, or just keep a terminal
+window running — it's a personal server, simple is fine.
+
+Then do section 2 (Tailscale) on the same machine — the Windows/Mac Tailscale
+app includes the `tailscale serve` command in its CLI.
+
+## 1b. Raspberry Pi setup (one time, ~20 minutes)
 
 Any Pi with network works (Zero 2 W, 3, 4, 5) running Raspberry Pi OS
 (Bookworm or newer; Python 3.9+).
@@ -96,6 +133,25 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 GC_FAKE=1 .venv/bin/uvicorn server.main:app --reload
 # open http://localhost:8000 — generated demo caches, no gc.com traffic
 ```
+
+## Always-on alternatives
+
+- **Cheap VPS** (Hetzner ~3 EUR/mo, Oracle Cloud "Always Free" ARM VM):
+  same Linux setup as the Pi. One caveat: geocaching.com may treat
+  datacenter IPs with more suspicion (captchas) than home connections —
+  it usually works, but home hosting is the safe default.
+- **NAS with Docker** (Synology/QNAP): run `python:3.12-slim`, mount the
+  `web/` folder, same commands.
+
+## Why not just use an official-API app?
+
+Apps from the App Store (including paid ones like Cachly) must use the
+official Geocaching API, which limits **basic members to full details of 3
+caches per 24 hours** (premium members get thousands). This project talks to
+the geocaching.com website itself — the same approach as c:geo on Android —
+so that API cap does not apply. The trade-off: it is against gc.com's ToS,
+so keep usage personal and human-paced, or buy premium if you ever want the
+fully sanctioned route.
 
 ## Notes & limitations
 
