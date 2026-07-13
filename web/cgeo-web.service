@@ -1,0 +1,19 @@
+# systemd unit for the cgeo-web proxy. Install:
+#   sudo cp cgeo-web.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now cgeo-web
+# Adjust User= and the /home/pi/iOS_geo paths if your user or checkout differs.
+
+[Unit]
+Description=cgeo-web geocaching proxy + PWA
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/iOS_geo/web
+ExecStart=/home/pi/iOS_geo/web/.venv/bin/uvicorn server.main:app --host 127.0.0.1 --port 8747
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

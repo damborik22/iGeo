@@ -1,11 +1,26 @@
 # cgeo iOS
 
-Personal iOS geocaching client inspired by [c:geo for Android](https://github.com/cgeo/cgeo).
-Uses **Mapy.com** outdoor tiles and (planned) HTML scraping of **geocaching.com** for cache data.
+Personal geocaching client inspired by [c:geo for Android](https://github.com/cgeo/cgeo),
+using **Mapy.com** maps and **geocaching.com** cache data.
 
 > Personal use only — not for App Store distribution.
 
-## Status
+## Active approach: web app (PWA) + Raspberry Pi proxy → [`web/`](web/)
+
+The project pivoted to a **web app**: it runs in Safari on the iPhone with
+nothing to install or sign (no Mac, no Xcode, no 7-day provisioning), backed
+by a small FastAPI proxy on a Raspberry Pi that talks to geocaching.com via
+[pycaching](https://github.com/tomasbedrich/pycaching). Setup guide:
+[`web/README.md`](web/README.md).
+
+## Earlier approach: native SwiftUI app (kept as reference)
+
+The native app below is complete as a scaffold but was never compiled (needs
+a Mac), and code review found its `/api/proxy/web/*` calls lack the OAuth
+bearer token geocaching.com requires. It stays in the repo in case a Mac
+workflow ever materializes.
+
+## Status (native app)
 
 | Step | Status |
 |---|---|

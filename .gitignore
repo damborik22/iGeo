@@ -33,3 +33,10 @@ Configs/Secrets.xcconfig
 ## CocoaPods / Carthage (not used, just in case)
 Pods/
 Carthage/Build/
+
+## Web app (PWA + Pi proxy)
+web/.env
+web/data/
+web/.venv/
+__pycache__/
+*.pyc

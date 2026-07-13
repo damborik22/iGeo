@@ -1,0 +1,244 @@
+"""Bridge between the HTTP API and pycaching.
+
+All geocaching.com traffic goes through one instance guarded by a lock, so
+requests are serialized (polite to gc.com) and the requests.Session is never
+shared across threads concurrently.
+"""
+
+import datetime
+import logging
+import os
+import pickle
+import threading
+
+import pycaching
+from pycaching import errors
+from pycaching.geo import Point, Rectangle
+from pycaching.log import Type as LogType
+
+log = logging.getLogger("gcbridge")
+
+# Log types the UI is allowed to post. Everything else (reviewer/owner actions)
+# is intentionally unreachable from this app.
+ALLOWED_LOG_TYPES = {
+    "found_it": LogType.found_it,
+    "didnt_find_it": LogType.didnt_find_it,
+    "note": LogType.note,
+    "will_attend": LogType.will_attend,
+    "attended": LogType.attended,
+    "needs_maintenance": LogType.needs_maintenance,
+}
+
+
+class GCError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+def _point_dict(point):
+    if point is None:
+        return None
+    return {"lat": point.latitude, "lon": point.longitude}
+
+
+def _enum_name(value):
+    return getattr(value, "name", None) if value is not None else None
+
+
+def _summary_dict(cache):
+    """Serialize a cache coming from search_rect WITHOUT touching lazy
+    properties: reading an unset property triggers a full page load per cache.
+    Only fields set by Cache._from_api_record are read, via their private
+    storage."""
+    loc = getattr(cache, "_location", None)
+    hidden = getattr(cache, "_hidden", None)
+    return {
+        "wp": getattr(cache, "_wp", None),
+        "name": getattr(cache, "_name", None),
+        "lat": loc.latitude if loc else None,
+        "lon": loc.longitude if loc else None,
+        "type": _enum_name(getattr(cache, "_type", None)),
+        "size": _enum_name(getattr(cache, "_size", None)),
+        "status": _enum_name(getattr(cache, "_status", None)),
+        "difficulty": getattr(cache, "_difficulty", None),
+        "terrain": getattr(cache, "_terrain", None),
+        "author": getattr(cache, "_author", None),
+        "hidden": str(hidden) if hidden else None,
+        "favorites": getattr(cache, "_favorites", None),
+        "pmOnly": getattr(cache, "_pm_only", None),
+        "found": getattr(cache, "_found", None),
+    }
+
+
+def _detail_dict(cache):
+    """Serialize a fully loaded cache. load() sets all of these; still read
+    private storage so a parser hiccup on one field can't cascade into extra
+    page loads."""
+    d = _summary_dict(cache)
+    waypoints = []
+    for identifier, wpt in (getattr(cache, "_waypoints", None) or {}).items():
+        waypoints.append(
+            {
+                "id": identifier,
+                "type": getattr(wpt, "_type", None),
+                "location": _point_dict(getattr(wpt, "_location", None)),
+                "note": getattr(wpt, "_note", None),
+            }
+        )
+    d.update(
+        {
+            "summaryHtml": getattr(cache, "_summary", None),
+            "descriptionHtml": getattr(cache, "_description_html", None),
+            "hint": getattr(cache, "_hint", None),
+            "attributes": getattr(cache, "_attributes", None),
+            "logCounts": {
+                _enum_name(k) or str(k): v
+                for k, v in (getattr(cache, "_log_counts", None) or {}).items()
+            },
+            "waypoints": waypoints,
+            "url": f"https://www.geocaching.com/geocache/{getattr(cache, '_wp', '')}",
+            "fetchedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        }
+    )
+    return d
+
+
+class GCBridge:
+    def __init__(self, username: str, password: str, cookie_path: str):
+        if not username or not password:
+            raise RuntimeError("GC_USERNAME and GC_PASSWORD must be set (see .env.example)")
+        self._username = username
+        self._password = password
+        self._cookie_path = cookie_path
+        self._lock = threading.Lock()
+        self._gc = None
+
+    # -- session handling ---------------------------------------------------
+
+    def _restore_cookies(self, gc) -> bool:
+        try:
+            with open(self._cookie_path, "rb") as f:
+                gc._session.cookies.update(pickle.load(f))
+        except (OSError, pickle.PickleError):
+            return False
+        try:
+            user = gc.get_logged_user()
+        except Exception:
+            return False
+        if user:
+            gc._logged_in = True
+            gc._logged_username = user
+            log.info("Restored gc.com session for %s from cookies", user)
+            return True
+        return False
+
+    def _save_cookies(self, gc):
+        try:
+            os.makedirs(os.path.dirname(self._cookie_path), exist_ok=True)
+            with open(self._cookie_path, "wb") as f:
+                pickle.dump(gc._session.cookies, f)
+        except OSError as e:
+            log.warning("Could not persist cookies: %s", e)
+
+    def _ensure_login(self):
+        """Must be called with the lock held."""
+        if self._gc is not None:
+            return
+        gc = pycaching.Geocaching()
+        if not self._restore_cookies(gc):
+            log.info("Logging in to geocaching.com as %s", self._username)
+            try:
+                gc.login(self._username, self._password)
+            except errors.LoginFailedException as e:
+                raise GCError(401, "login_failed", f"geocaching.com login failed: {e}") from e
+            self._save_cookies(gc)
+        self._gc = gc
+
+    def _reset_session(self):
+        self._gc = None
+        try:
+            os.remove(self._cookie_path)
+        except OSError:
+            pass
+
+    def _call(self, fn):
+        """Run fn(gc) with login, retrying once after a re-login if the
+        session has expired server-side."""
+        with self._lock:
+            self._ensure_login()
+            try:
+                return fn(self._gc)
+            except (errors.NotLoggedInException, errors.LoginFailedException):
+                log.info("Session expired, re-logging in")
+                self._reset_session()
+                self._ensure_login()
+                return fn(self._gc)
+
+    # -- API ----------------------------------------------------------------
+
+    def status(self):
+        try:
+            username = self._call(lambda gc: gc._logged_username or self._username)
+            return {"loggedIn": True, "username": username, "fake": False}
+        except GCError as e:
+            return {"loggedIn": False, "username": self._username, "fake": False, "error": e.message}
+
+    def search(self, ne_lat, ne_lon, sw_lat, sw_lon, limit=200):
+        rect = Rectangle(Point(ne_lat, sw_lon), Point(sw_lat, ne_lon))
+
+        def run(gc):
+            results = []
+            rate_limited = False
+            try:
+                for cache in gc.search_rect(rect, limit=limit, wait_sleep=False):
+                    if cache is None:  # rate limited with wait_sleep=False
+                        rate_limited = True
+                        break
+                    s = _summary_dict(cache)
+                    if s["lat"] is not None:  # PM-only w/o coords can't be mapped
+                        results.append(s)
+            except errors.TooManyRequestsError as e:
+                raise GCError(429, "rate_limited", "geocaching.com rate limit hit, wait a bit") from e
+            return {"caches": results, "rateLimited": rate_limited}
+
+        return self._call(run)
+
+    def cache_detail(self, wp):
+        def run(gc):
+            try:
+                cache = gc.get_cache(wp.upper())
+                cache.load()
+            except errors.PMOnlyException as e:
+                raise GCError(403, "premium_only", f"{wp} is premium-only") from e
+            except errors.LoadError as e:
+                raise GCError(502, "load_failed", f"Could not load {wp}: {e}") from e
+            return _detail_dict(cache)
+
+        return self._call(run)
+
+    def post_log(self, wp, log_type, text, date_str=None):
+        if log_type not in ALLOWED_LOG_TYPES:
+            raise GCError(400, "bad_log_type", f"Unsupported log type {log_type!r}")
+        if not text or not text.strip():
+            raise GCError(400, "empty_text", "Log text must not be empty")
+        if date_str:
+            try:
+                date = datetime.date.fromisoformat(date_str)
+            except ValueError as e:
+                raise GCError(400, "bad_date", "date must be YYYY-MM-DD") from e
+        else:
+            date = datetime.date.today()
+
+        def run(gc):
+            try:
+                gc.post_log(wp.upper(), text, type=ALLOWED_LOG_TYPES[log_type], date=date)
+            except errors.PMOnlyException as e:
+                raise GCError(403, "premium_only", f"{wp} is premium-only") from e
+            except (errors.LoadError, errors.ValueError) as e:
+                raise GCError(502, "log_failed", f"Posting log failed: {e}") from e
+            return {"ok": True, "wp": wp.upper(), "type": log_type, "date": str(date)}
+
+        return self._call(run)

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>cgeo web</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#1e6f43">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="vendor/leaflet.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main>
+    <!-- Map tab -->
+    <section id="tab-map" class="tab active">
+      <div id="map"></div>
+      <div id="map-banner" class="banner hidden"></div>
+      <div id="search-spinner" class="pill hidden">Searching…</div>
+      <button id="btn-locate" class="fab" title="My location">◎</button>
+    </section>
+
+    <!-- Saved tab -->
+    <section id="tab-saved" class="tab">
+      <header class="bar"><h1>Saved caches</h1></header>
+      <ul id="saved-list" class="list"></ul>
+      <p id="saved-empty" class="empty hidden">Nothing saved yet.<br>Open a cache and tap “Save offline”.</p>
+    </section>
+
+    <!-- Settings tab -->
+    <section id="tab-settings" class="tab">
+      <header class="bar"><h1>Settings</h1></header>
+      <div class="settings-body">
+        <div class="card" id="status-card">Checking server…</div>
+        <div class="card">
+          <label for="mapset">Map style</label>
+          <select id="mapset">
+            <option value="outdoor" selected>Mapy outdoor</option>
+            <option value="basic">Mapy basic</option>
+            <option value="aerial">Mapy aerial</option>
+            <option value="winter">Mapy winter</option>
+          </select>
+        </div>
+        <div class="card">
+          <div id="pending-info">No pending logs.</div>
+          <button id="btn-flush" class="btn secondary">Retry pending logs</button>
+        </div>
+        <div class="card">
+          <button id="btn-clear-tiles" class="btn secondary">Clear cached map tiles</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Tab bar -->
+  <nav id="tabbar">
+    <button data-tab="tab-map" class="active">🗺<span>Map</span></button>
+    <button data-tab="tab-saved">📦<span>Saved</span></button>
+    <button data-tab="tab-settings">⚙︎<span>Settings</span></button>
+  </nav>
+
+  <!-- Cache detail sheet -->
+  <div id="sheet" class="hidden">
+    <div id="sheet-backdrop"></div>
+    <div id="sheet-panel">
+      <div class="grabber"></div>
+      <button id="sheet-close" title="Close">✕</button>
+      <div id="sheet-content"></div>
+    </div>
+  </div>
+
+  <!-- Compass overlay -->
+  <div id="compass" class="hidden">
+    <button id="compass-close" class="btn secondary">Close</button>
+    <h2 id="compass-name"></h2>
+    <div id="compass-rose">
+      <div id="compass-dial">
+        <span class="dir n">N</span><span class="dir e">E</span>
+        <span class="dir s">S</span><span class="dir w">W</span>
+      </div>
+      <div id="compass-arrow">➤</div>
+    </div>
+    <div id="compass-distance">— m</div>
+    <div id="compass-sub"></div>
+  </div>
+
+  <script src="vendor/leaflet.js"></script>
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

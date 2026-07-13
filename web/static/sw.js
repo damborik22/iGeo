@@ -1,0 +1,86 @@
+/* Service worker: offline app shell + opportunistic map-tile cache.
+ * Bump VERSION whenever any shell file changes.
+ */
+const VERSION = 'v1';
+const SHELL_CACHE = `shell-${VERSION}`;
+const TILE_CACHE = 'tiles';
+const TILE_LIMIT = 1000;
+
+const SHELL = [
+  './',
+  'index.html',
+  'app.css',
+  'app.js',
+  'db.js',
+  'vendor/leaflet.js',
+  'vendor/leaflet.css',
+  'manifest.webmanifest',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k.startsWith('shell-') && k !== SHELL_CACHE)
+        .map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'clear-tiles') caches.delete(TILE_CACHE);
+});
+
+async function trimTiles() {
+  const cache = await caches.open(TILE_CACHE);
+  const keys = await cache.keys();
+  if (keys.length > TILE_LIMIT) {
+    // keys are in insertion order; drop the oldest tenth
+    for (const key of keys.slice(0, Math.ceil(TILE_LIMIT / 10))) {
+      await cache.delete(key);
+    }
+  }
+}
+
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET') return;
+
+  // API: network only – the app handles failures (offline copies, log queue)
+  if (url.origin === location.origin && url.pathname.startsWith('/api/')) return;
+
+  // map tiles: cache-first so visited areas work offline
+  if (url.hostname === 'api.mapy.com' || url.hostname === 'tile.openstreetmap.org') {
+    e.respondWith((async () => {
+      const cache = await caches.open(TILE_CACHE);
+      const hit = await cache.match(e.request);
+      if (hit) return hit;
+      const res = await fetch(e.request);
+      if (res.ok || res.type === 'opaque') {
+        cache.put(e.request, res.clone());
+        e.waitUntil ? null : null;
+        trimTiles();
+      }
+      return res;
+    })());
+    return;
+  }
+
+  // app shell: cache-first, refresh in background
+  if (url.origin === location.origin) {
+    e.respondWith((async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      const hit = await cache.match(e.request);
+      const refresh = fetch(e.request).then((res) => {
+        if (res.ok) cache.put(e.request, res.clone());
+        return res;
+      }).catch(() => hit);
+      return hit || refresh;
+    })());
+  }
+});
