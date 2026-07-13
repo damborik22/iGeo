@@ -10,6 +10,7 @@
   --dot-off: #d5d9d5;
   --tabbar-h: calc(58px + env(safe-area-inset-bottom));
   --header-h: calc(52px + env(safe-area-inset-top));
+  --chrome-h: calc(var(--header-h) + 46px);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -68,21 +69,67 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
   font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 4px;
 }
 
+/* ---- search bar (below green header) ---- */
+#search-row {
+  flex: none; display: flex; align-items: center; gap: 8px;
+  background: var(--green-dark); padding: 0 12px 10px;
+  position: relative; z-index: 1210; color: #dceede;
+}
+#search-row input {
+  flex: 1; border: none; border-radius: 10px; padding: 9px 12px;
+  font-size: 15px; background: rgba(255,255,255,.92); color: #111;
+}
+#search-row input:focus { outline: 2px solid #a5d6a7; }
+#search-clear {
+  border: none; background: rgba(255,255,255,.18); color: #fff;
+  width: 30px; height: 30px; border-radius: 50%; font-size: 13px;
+}
+#search-results {
+  list-style: none; margin: 0; padding: 4px 0;
+  position: absolute; top: calc(var(--chrome-h) + 2px); left: 10px; right: 10px;
+  background: var(--surface); border-radius: 12px; z-index: 1400;
+  box-shadow: 0 6px 24px rgba(0,0,0,.35); max-height: 45vh; overflow-y: auto;
+}
+#search-results li {
+  padding: 11px 14px; font-size: 15px; border-bottom: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 2px;
+}
+#search-results li:last-child { border-bottom: none; }
+#search-results .sr-sub { color: var(--muted); font-size: 12px; }
+
+/* ---- update bar ---- */
+#update-bar {
+  position: fixed; left: 12px; right: 12px; bottom: calc(var(--tabbar-h) + 10px);
+  z-index: 2500; background: var(--green-dark); color: #fff;
+  padding: 12px 16px; border-radius: 12px; text-align: center;
+  font-weight: 600; font-size: 15px; box-shadow: 0 4px 16px rgba(0,0,0,.4);
+  animation: slidein .25s ease-out;
+}
+
+/* ---- marker clusters ---- */
+.cluster-icon {
+  background: var(--green-dark); color: #fff;
+  border: 3px solid rgba(255,255,255,.85); border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 13px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.35);
+}
+
 #map { flex: 1; background: #cfd6cd; position: relative; z-index: 1; }
 #live-list {
-  position: absolute; top: var(--header-h); bottom: 0; left: 0; right: 0;
+  position: absolute; top: var(--chrome-h); bottom: 0; left: 0; right: 0;
   overflow-y: auto; background: var(--bg); z-index: 1100; padding-top: 8px;
 }
 
 /* ---- overlays on map ---- */
 .banner {
-  position: absolute; top: calc(var(--header-h) + 8px); left: 10px; right: 10px;
+  position: absolute; top: calc(var(--chrome-h) + 8px); left: 10px; right: 10px;
   z-index: 1150; background: #c62828; color: #fff; padding: 9px 12px;
   border-radius: 12px; font-size: 14px; text-align: center;
   box-shadow: 0 2px 10px rgba(0,0,0,.3);
 }
 .pill {
-  position: absolute; top: calc(var(--header-h) + 10px); left: 50%;
+  position: absolute; top: calc(var(--chrome-h) + 10px); left: 50%;
   transform: translateX(-50%); z-index: 1150;
   background: var(--surface); color: var(--fg); padding: 7px 14px;
   border-radius: 999px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.25);
@@ -95,7 +142,7 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
 @keyframes pulse { from { opacity: .3 } to { opacity: 1 } }
 
 .radar-alert {
-  position: absolute; top: calc(var(--header-h) + 8px); left: 10px; right: 10px;
+  position: absolute; top: calc(var(--chrome-h) + 8px); left: 10px; right: 10px;
   z-index: 1160; background: var(--green-dark); color: #fff;
   padding: 12px 14px; border-radius: 14px; font-size: 15px;
   box-shadow: 0 4px 16px rgba(0,0,0,.35);

@@ -1,7 +1,7 @@
 /* Service worker: offline app shell + opportunistic map-tile cache.
  * Bump VERSION whenever any shell file changes.
  */
-const VERSION = 'v5';
+const VERSION = 'v6';
 const SHELL_CACHE = `shell-${VERSION}`;
 const TILE_CACHE = 'tiles';
 const TILE_LIMIT = 1000;
@@ -14,6 +14,8 @@ const SHELL = [
   'db.js',
   'vendor/leaflet.js',
   'vendor/leaflet.css',
+  'vendor/leaflet.markercluster.js',
+  'vendor/MarkerCluster.css',
   'manifest.webmanifest',
   'icons/icon-192.png',
   'icons/icon-512.png',

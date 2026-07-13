@@ -44,7 +44,10 @@ def _run(fn):
     try:
         return fn()
     except GCError as e:
-        raise HTTPException(status_code=e.status, detail={"code": e.code, "message": e.message})
+        detail = {"code": e.code, "message": e.message}
+        if e.retry_after:
+            detail["retryAfter"] = e.retry_after
+        raise HTTPException(status_code=e.status, detail=detail)
 
 
 @app.get("/api/config")

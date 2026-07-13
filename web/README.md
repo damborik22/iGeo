@@ -13,6 +13,9 @@ Browser ────────────────────────
 ```
 
 Features (Cachly-inspired UI): Mapy.com outdoor/basic/aerial/winter maps,
+search bar (GC codes, place names via Mapy geocoding, coordinates in decimal
+or N/E minute format), marker clustering when zoomed out, automatic
+rate-limit backoff with countdown/resume, in-app update prompt,
 live cache search as you pan with type/D/T/found filters (Map + List views),
 type-colored pins with callout cards, cache detail with hint and quick-log on
 top, recent logs on demand (found/DNF/maintenance history for cache status),

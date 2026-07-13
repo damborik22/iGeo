@@ -7,6 +7,8 @@
 
 'use strict';
 
+const APP_VERSION = '0.0.3';
+
 const TYPES = {
   traditional: { color: '#3d9948', glyph: 'T', label: 'Traditional' },
   multicache:  { color: '#f9a825', glyph: 'M', label: 'Multi' },
@@ -106,6 +108,7 @@ async function api(path, opts) {
       ? (body.detail.message || body.detail.code) : `HTTP ${res.status}`;
     const err = new Error(msg);
     err.status = res.status;
+    err.retryAfter = (body && body.detail && body.detail.retryAfter) || 0;
     throw err;
   }
   return body;
@@ -250,6 +253,21 @@ function initMap() {
     $('mapset').disabled = true;
   }
 
+  state.cluster = L.markerClusterGroup({
+    showCoverageOnHover: false,
+    maxClusterRadius: 46,
+    disableClusteringAtZoom: 15,
+    iconCreateFunction: (cluster) => {
+      const n = cluster.getChildCount();
+      const size = n < 10 ? 34 : n < 50 ? 40 : 46;
+      return L.divIcon({
+        html: `<div class="cluster-icon" style="width:${size}px;height:${size}px">${n}</div>`,
+        className: '', iconSize: [size, size],
+      });
+    },
+  });
+  state.map.addLayer(state.cluster);
+
   state.map.on('moveend', () => {
     const c = state.map.getCenter();
     localStorage.setItem('lastView', JSON.stringify({ lat: c.lat, lon: c.lng, z: state.map.getZoom() }));
@@ -273,7 +291,7 @@ function installDoubleTapZoom() {
   let lastPt = null;
   el.addEventListener('touchend', (e) => {
     if (e.touches.length > 0 || e.changedTouches.length !== 1) return;   // pinch in progress
-    if (e.target.closest('.pin-wrap, .leaflet-popup, .leaflet-control')) return;
+    if (e.target.closest('.pin-wrap, .cluster-icon, .leaflet-popup, .leaflet-control')) return;
     const touch = e.changedTouches[0];
     const now = Date.now();
     const pt = { x: touch.clientX, y: touch.clientY };
@@ -353,15 +371,15 @@ function applyFilters() {
     const existing = state.markers.get(wp);
     if (show && !existing) {
       const m = L.marker([c.lat, c.lon], { icon: pinIcon(c) })
-        .addTo(state.map)
         .bindPopup(calloutHTML(c), { className: 'callout', closeButton: false, maxWidth: 300 });
+      state.cluster.addLayer(m);
       state.markers.set(wp, m);
     } else if (show && existing) {
       existing.setLatLng([c.lat, c.lon]);
       existing.setIcon(pinIcon(c));
       existing.setPopupContent(calloutHTML(c));
     } else if (!show && existing) {
-      state.map.removeLayer(existing);
+      state.cluster.removeLayer(existing);
       state.markers.delete(wp);
     }
   }
@@ -372,7 +390,7 @@ function applyFilters() {
       if (state.cacheData.size <= 800) break;
       if (!b.contains([c.lat, c.lon])) {
         const m = state.markers.get(wp);
-        if (m) { state.map.removeLayer(m); state.markers.delete(wp); }
+        if (m) { state.cluster.removeLayer(m); state.markers.delete(wp); }
         state.cacheData.delete(wp);
       }
     }
@@ -397,6 +415,159 @@ function updateFilterBadge() {
   const el = $('filter-badge');
   el.textContent = n;
   el.classList.toggle('hidden', n === 0);
+}
+
+/* ---------------- search ---------------- */
+
+function parseGCCode(q) {
+  const m = q.toUpperCase().match(/^GC[0-9A-Z]{1,10}$/);
+  return m ? m[0] : null;
+}
+
+function parseCoords(q) {
+  let m = q.match(/^(-?\d{1,2}(?:[.,]\d+)?)[;,\s]+(-?\d{1,3}(?:[.,]\d+)?)$/);
+  if (m) {
+    const lat = parseFloat(m[1].replace(',', '.'));
+    const lon = parseFloat(m[2].replace(',', '.'));
+    if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat % 1 !== 0 || lon % 1 !== 0)) {
+      return { lat, lon };
+    }
+  }
+  m = q.match(/([NS])\s*(\d{1,2})[°\s]+(\d{1,2}(?:[.,]\d+)?)['\s,]*([EW])\s*(\d{1,3})[°\s]+(\d{1,2}(?:[.,]\d+)?)/i);
+  if (m) {
+    let lat = parseInt(m[2], 10) + parseFloat(m[3].replace(',', '.')) / 60;
+    let lon = parseInt(m[5], 10) + parseFloat(m[6].replace(',', '.')) / 60;
+    if (m[1].toUpperCase() === 'S') lat = -lat;
+    if (m[4].toUpperCase() === 'W') lon = -lon;
+    return { lat, lon };
+  }
+  return null;
+}
+
+function searchPinIcon() {
+  return L.divIcon({
+    className: '',
+    html: `<div class="pin-wrap pin-pop">
+      <svg width="28" height="38" viewBox="0 0 28 38">
+        <path d="${PIN_PATH}" fill="#d81b60" stroke="#fff" stroke-width="1.6"/>
+      </svg><span class="pin-glyph">⌖</span></div>`,
+    iconSize: [28, 38], iconAnchor: [14, 37],
+  });
+}
+
+function panWithPin(lat, lon, zoom) {
+  if (state.searchMarker) state.map.removeLayer(state.searchMarker);
+  state.searchMarker = L.marker([lat, lon], { icon: searchPinIcon(), zIndexOffset: 1000 })
+    .addTo(state.map)
+    .on('click', () => { state.map.removeLayer(state.searchMarker); state.searchMarker = null; });
+  setFollow(false);
+  state.map.setView([lat, lon], zoom ?? Math.max(state.map.getZoom(), 15));
+}
+
+function hideSearchResults() {
+  $('search-results').classList.add('hidden');
+  $('search-results').innerHTML = '';
+}
+
+async function openSearchedCache(code) {
+  $('search-input').blur();
+  hideSearchResults();
+  const pill = $('search-spinner');
+  pill.classList.remove('hidden');
+  try {
+    const detail = await api(`/api/cache/${code}`);
+    if (detail.lat != null) {
+      state.cacheData.set(detail.wp, detail);   // pin appears if it passes the filter
+      applyFilters();
+      panWithPin(detail.lat, detail.lon);
+    }
+    openDetail(code);
+  } catch (e) {
+    showBanner(`${code}: ${e.message}`, 4000);
+  } finally {
+    pill.classList.add('hidden');
+  }
+}
+
+async function geocode(q, showList) {
+  const key = state.config.mapyApiKey;
+  if (!key) {
+    if (showList) showBanner('Place search needs the Mapy.com API key.', 3500);
+    return;
+  }
+  let data;
+  try {
+    const res = await fetch(`https://api.mapy.com/v1/geocode?query=${encodeURIComponent(q)}` +
+      `&apikey=${key}&limit=6&lang=cs`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    data = await res.json();
+  } catch (e) {
+    if (showList) showBanner(`Place search failed: ${e.message}`, 3500);
+    return;
+  }
+  const items = (data.items || []).map((it) => ({
+    name: it.name || it.label || '?',
+    sub: it.location
+      || (Array.isArray(it.regionalStructure)
+        ? it.regionalStructure.slice(1, 3).map((r) => r.name).join(', ') : ''),
+    lat: it.position && (it.position.lat ?? it.position.latitude),
+    lon: it.position && (it.position.lon ?? it.position.lng ?? it.position.longitude),
+  })).filter((i) => i.lat != null && i.lon != null);
+
+  const ul = $('search-results');
+  if (!items.length) {
+    ul.innerHTML = '<li><span class="sr-sub">No places found.</span></li>';
+    ul.classList.remove('hidden');
+    return;
+  }
+  ul.innerHTML = items.map((i, idx) => `
+    <li data-i="${idx}"><span>${esc(i.name)}</span>
+      ${i.sub ? `<span class="sr-sub">${esc(i.sub)}</span>` : ''}</li>`).join('');
+  ul.classList.remove('hidden');
+  ul.querySelectorAll('li[data-i]').forEach((li) => {
+    li.onclick = () => {
+      const item = items[Number(li.dataset.i)];
+      hideSearchResults();
+      $('search-input').blur();
+      panWithPin(item.lat, item.lon, 14);
+    };
+  });
+}
+
+function runTextSearch(q) {
+  if (!q) return;
+  const code = parseGCCode(q);
+  if (code) { openSearchedCache(code); return; }
+  const coords = parseCoords(q);
+  if (coords) {
+    hideSearchResults();
+    $('search-input').blur();
+    panWithPin(coords.lat, coords.lon);
+    return;
+  }
+  geocode(q, true);
+}
+
+function initSearch() {
+  const input = $('search-input');
+  const clear = $('search-clear');
+  let debounce = null;
+  input.oninput = () => {
+    clear.classList.toggle('hidden', !input.value);
+    clearTimeout(debounce);
+    const q = input.value.trim();
+    if (q.length < 3 || parseGCCode(q) || parseCoords(q)) { hideSearchResults(); return; }
+    debounce = setTimeout(() => geocode(q, false), 500);
+  };
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter') { clearTimeout(debounce); runTextSearch(input.value.trim()); }
+  };
+  clear.onclick = () => {
+    input.value = '';
+    clear.classList.add('hidden');
+    hideSearchResults();
+    if (state.searchMarker) { state.map.removeLayer(state.searchMarker); state.searchMarker = null; }
+  };
 }
 
 /* ---------------- live list view ---------------- */
@@ -585,7 +756,7 @@ async function notifyLocal(c, dist) {
 
 /* ---------------- detail sheet ---------------- */
 
-async function openDetail(wp) {
+async function openDetail(wp, isRetry) {
   openSheet(wp, '<p class="note" style="padding:16px">Loading…</p>');
   let detail = null;
   let offline = false;
@@ -595,6 +766,7 @@ async function openDetail(wp) {
     detail = await DB.getCache(wp);
     offline = true;
     if (!detail) {
+      if (e.status === 429 && !isRetry) return rateLimitRetry(wp, e.retryAfter || 30);
       $('sheet-content').innerHTML =
         `<p class="error-text" style="padding:16px">Could not load ${esc(wp)}: ${esc(e.message)}</p>`;
       return;
@@ -605,6 +777,23 @@ async function openDetail(wp) {
   if (detail.found == null && known) detail.found = known.found;
   const saved = !!(await DB.getCache(wp));
   renderDetail(detail, { offline, saved });
+}
+
+async function rateLimitRetry(wp, wait) {
+  $('sheet-content').innerHTML =
+    `<div style="padding:16px"><p class="note">geocaching.com is throttling requests right now.</p>
+     <p class="note">Retrying automatically in <b id="rl-count">${wait}</b> s…</p></div>`;
+  let left = wait;
+  const iv = setInterval(() => {
+    left--;
+    const el = $('rl-count');
+    if (el) el.textContent = left;
+  }, 1000);
+  await new Promise((r) => setTimeout(r, wait * 1000));
+  clearInterval(iv);
+  if (!$('sheet').classList.contains('hidden') && $('sheet-code').textContent === wp) {
+    openDetail(wp, true);
+  }
 }
 
 function gcCoords(lat, lon) {
@@ -845,7 +1034,9 @@ async function submitLog(wp) {
       status.textContent = `Rejected: ${e.message}`;
     } else {
       await DB.queueLog(entry);
-      status.textContent = 'No connection – log queued, will retry automatically.';
+      status.textContent = e.status === 429
+        ? 'geocaching.com is busy – log queued, will upload automatically.'
+        : 'No connection – log queued, will retry automatically.';
       refreshPendingInfo();
     }
   } finally {
@@ -895,6 +1086,7 @@ async function saveArea() {
   pill.classList.remove('hidden');
   pill.onclick = () => { bulk.cancel = true; };
 
+  let throttleStrikes = 0;
   for (const c of queue) {
     if (bulk.cancel) break;
     pill.innerHTML = `<span class="pulse"></span>Saving ${done + 1}/${queue.length} — tap to cancel`;
@@ -902,8 +1094,31 @@ async function saveArea() {
       const detail = await api(`/api/cache/${c.wp}`);
       await DB.saveCache(detail);
       done++;
-    } catch {
-      failed++;
+      throttleStrikes = 0;
+    } catch (e) {
+      if (e.status === 429) {
+        throttleStrikes++;
+        if (throttleStrikes >= 3) {
+          showBanner('geocaching.com keeps throttling — stopping here. Retry later.', 5000);
+          break;
+        }
+        // back off, then retry this same cache once
+        const wait = e.retryAfter || 60;
+        for (let s = wait; s > 0 && !bulk.cancel; s--) {
+          pill.innerHTML = `<span class="pulse"></span>Rate limited — resuming in ${s} s (${done}/${queue.length})`;
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+        if (bulk.cancel) break;
+        try {
+          const detail = await api(`/api/cache/${c.wp}`);
+          await DB.saveCache(detail);
+          done++;
+        } catch {
+          failed++;
+        }
+      } else {
+        failed++;
+      }
     }
     await new Promise((r) => setTimeout(r, 400)); // stay human-paced
   }
@@ -1032,16 +1247,31 @@ async function refreshSaved() {
 
 async function refreshStatus() {
   const card = $('status-card');
+  let html;
   try {
     const s = await api('/api/status');
-    card.innerHTML = s.fake
+    html = s.fake
       ? '<b>FAKE MODE</b> – server is generating demo data (GC_FAKE=1).'
       : (s.loggedIn
         ? `Signed in to geocaching.com as <b>${esc(s.username)}</b>.`
         : `<span class="error-text">Not signed in: ${esc(s.error || 'unknown error')}</span>`);
   } catch (e) {
-    card.innerHTML = `<span class="error-text">Server unreachable: ${esc(e.message)}</span>`;
+    html = `<span class="error-text">Server unreachable: ${esc(e.message)}</span>`;
   }
+  card.innerHTML = `${html}<div class="note">cgeo web v${APP_VERSION}</div>`;
+}
+
+function initUpdatePrompt() {
+  if (!('serviceWorker' in navigator)) return;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;  // first install, not an update
+    $('update-bar').classList.remove('hidden');
+  });
+  $('update-bar').onclick = () => location.reload();
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
+  }).catch(() => {});
 }
 
 /* ---------------- filter sheet ---------------- */
@@ -1122,6 +1352,7 @@ async function boot() {
   initTabs();
   buildFilterUI();
   updateFilterBadge();
+  initSearch();
 
   document.querySelectorAll('#seg-view button').forEach((b) => {
     b.onclick = () => setView(b.dataset.view);
@@ -1162,10 +1393,7 @@ async function boot() {
 
   window.addEventListener('online', flushPending);
   flushPending();
-
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-  }
+  initUpdatePrompt();
 }
 
 boot();

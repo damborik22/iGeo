@@ -11,6 +11,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="vendor/leaflet.css">
+  <link rel="stylesheet" href="vendor/MarkerCluster.css">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -27,6 +28,14 @@
           <span id="filter-badge" class="hidden"></span>
         </button>
       </header>
+
+      <div id="search-row">
+        <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+        <input id="search-input" type="search" placeholder="GC code, place, or coordinates"
+               autocomplete="off" autocorrect="off" autocapitalize="off" enterkeyhint="search">
+        <button id="search-clear" class="hidden">✕</button>
+      </div>
+      <ul id="search-results" class="hidden"></ul>
 
       <div id="map"></div>
 
@@ -175,7 +184,10 @@
     <button id="compass-mapy" class="btn">Navigate in Mapy.cz</button>
   </div>
 
+  <div id="update-bar" class="hidden">New version ready — tap to update</div>
+
   <script src="vendor/leaflet.js"></script>
+  <script src="vendor/leaflet.markercluster.js"></script>
   <script src="db.js"></script>
   <script src="app.js"></script>
 </body>

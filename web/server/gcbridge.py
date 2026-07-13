@@ -33,11 +33,18 @@ ALLOWED_LOG_TYPES = {
 
 
 class GCError(Exception):
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, retry_after: int = 0):
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
+        self.retry_after = retry_after
+
+
+def _rate_limit_error(e):
+    wait = max(int(getattr(e, "rate_limit_reset", 0) or 0) + 5, 15)
+    return GCError(429, "rate_limited",
+                   f"geocaching.com rate limit - retry in ~{wait} s", retry_after=wait)
 
 
 def _point_dict(point):
@@ -277,6 +284,8 @@ class GCBridge:
                 cache.load()
             except errors.PMOnlyException as e:
                 raise GCError(403, "premium_only", f"{wp} is premium-only") from e
+            except errors.TooManyRequestsError as e:
+                raise _rate_limit_error(e) from e
             except errors.LoadError as e:
                 raise GCError(502, "load_failed", f"Could not load {wp}: {e}") from e
             return _detail_dict(cache)
@@ -293,6 +302,8 @@ class GCBridge:
                 return {"wp": wp.upper(), "logs": logs}
             except errors.PMOnlyException as e:
                 raise GCError(403, "premium_only", f"{wp} is premium-only") from e
+            except errors.TooManyRequestsError as e:
+                raise _rate_limit_error(e) from e
             except errors.LoadError as e:
                 raise GCError(502, "logs_failed", f"Could not load logs for {wp}: {e}") from e
 
@@ -316,6 +327,8 @@ class GCBridge:
                 gc.post_log(wp.upper(), text, type=ALLOWED_LOG_TYPES[log_type], date=date)
             except errors.PMOnlyException as e:
                 raise GCError(403, "premium_only", f"{wp} is premium-only") from e
+            except errors.TooManyRequestsError as e:
+                raise _rate_limit_error(e) from e
             except (errors.LoadError, errors.ValueError) as e:
                 raise GCError(502, "log_failed", f"Posting log failed: {e}") from e
             return {"ok": True, "wp": wp.upper(), "type": log_type, "date": str(date)}
