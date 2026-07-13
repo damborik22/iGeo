@@ -240,11 +240,38 @@ function initMap() {
     scheduleSearch();
   });
   state.map.on('dragstart', () => setFollow(false));
+  installDoubleTapZoom();
   state.map.on('popupopen', (e) => {
     const card = e.popup.getElement().querySelector('.callout-card');
     if (card) card.onclick = () => { state.map.closePopup(); openDetail(card.dataset.wp); };
   });
   scheduleSearch();
+}
+
+function installDoubleTapZoom() {
+  // iOS Safari (especially installed PWAs) often never synthesizes dblclick
+  // from touches, so Leaflet's doubleClickZoom silently does nothing there.
+  // Detect the double tap ourselves and zoom around the tapped point.
+  const el = state.map.getContainer();
+  let lastTime = 0;
+  let lastPt = null;
+  el.addEventListener('touchend', (e) => {
+    if (e.touches.length > 0 || e.changedTouches.length !== 1) return;   // pinch in progress
+    if (e.target.closest('.pin-wrap, .leaflet-popup, .leaflet-control')) return;
+    const touch = e.changedTouches[0];
+    const now = Date.now();
+    const pt = { x: touch.clientX, y: touch.clientY };
+    if (now - lastTime < 350 && lastPt && Math.hypot(pt.x - lastPt.x, pt.y - lastPt.y) < 40) {
+      e.preventDefault();  // also stops the browser from synthesizing clicks
+      const latlng = state.map.mouseEventToLatLng(touch);
+      state.map.setZoomAround(latlng, state.map.getZoom() + 1);
+      lastTime = 0;
+      lastPt = null;
+    } else {
+      lastTime = now;
+      lastPt = pt;
+    }
+  }, { passive: false });
 }
 
 function showBanner(text, ms) {
