@@ -66,11 +66,18 @@ const esc = (s) => (s == null ? '' : String(s)
   .replaceAll('"', '&quot;'));
 
 function loadFilters() {
+  let filters = { ...DEFAULT_FILTERS };
   try {
     const f = JSON.parse(localStorage.getItem('filters'));
-    if (f && Array.isArray(f.types)) return { ...DEFAULT_FILTERS, ...f };
+    if (f && Array.isArray(f.types)) filters = { ...DEFAULT_FILTERS, ...f };
   } catch { /* fall through */ }
-  return { ...DEFAULT_FILTERS };
+  // One-time reset: found caches must never be hidden unless re-enabled by hand.
+  if (!localStorage.getItem('unhideFoundMigr')) {
+    filters.hideFound = false;
+    localStorage.setItem('unhideFoundMigr', '1');
+    localStorage.setItem('filters', JSON.stringify(filters));
+  }
+  return filters;
 }
 function saveFilters() { localStorage.setItem('filters', JSON.stringify(state.filters)); }
 
@@ -176,6 +183,10 @@ function pinIcon(c) {
     fill = '#fbc02d';
     glyph = '☺';
     glyphStyle = 'color:#5d4037;font-size:15px;';
+  } else if (c.dnf) {
+    fill = '#1e88e5';
+    glyph = '☹';
+    glyphStyle = 'font-size:15px;';
   }
   const html =
     `<div class="pin-wrap pin-pop ${disabled ? 'dim' : ''}">
@@ -546,6 +557,9 @@ async function openDetail(wp) {
       return;
     }
   }
+  // The cache page does not expose found status reliably; the search result does.
+  const known = state.cacheData.get(wp);
+  if (detail.found == null && known) detail.found = known.found;
   const saved = !!(await DB.getCache(wp));
   renderDetail(detail, { offline, saved });
 }

@@ -13,7 +13,9 @@ import threading
 
 import pycaching
 from pycaching import errors
-from pycaching.geo import Point, Rectangle
+from pycaching.cache import Size as CacheSize
+from pycaching.cache import Status as CacheStatus
+from pycaching.cache import Type as CacheType
 from pycaching.log import Type as LogType
 
 log = logging.getLogger("gcbridge")
@@ -106,6 +108,42 @@ def _detail_dict(cache):
     return d
 
 
+def _record_summary(record):
+    """Serialize a raw search/v2 record. Found/DNF read the boolean VALUES so
+    both wire variants (key-only-when-true and always-present-bool) work."""
+    coord = record.get("userCoordinates") or record.get("postedCoordinates")
+
+    def enum_name(enum, key):
+        try:
+            return enum.from_number(record[key]).name
+        except Exception:
+            return None
+
+    try:
+        status = CacheStatus(record.get("cacheStatus")).name
+    except Exception:
+        status = None
+
+    hidden = (record.get("placedDate") or "").split("T")[0] or None
+    return {
+        "wp": record.get("code"),
+        "name": record.get("name"),
+        "lat": coord.get("latitude") if coord else None,
+        "lon": coord.get("longitude") if coord else None,
+        "type": enum_name(CacheType, "geocacheType"),
+        "size": enum_name(CacheSize, "containerType"),
+        "status": status,
+        "difficulty": record.get("difficulty"),
+        "terrain": record.get("terrain"),
+        "author": (record.get("owner") or {}).get("username"),
+        "hidden": hidden,
+        "favorites": record.get("favoritePoints"),
+        "pmOnly": record.get("premiumOnly"),
+        "found": record.get("userFound") is True,
+        "dnf": record.get("userDidNotFind") is True,
+    }
+
+
 class GCBridge:
     def __init__(self, username: str, password: str, cookie_path: str):
         if not username or not password:
@@ -187,21 +225,37 @@ class GCBridge:
             return {"loggedIn": False, "username": self._username, "fake": False, "error": e.message}
 
     def search(self, ne_lat, ne_lon, sw_lat, sw_lon, limit=200):
-        rect = Rectangle(Point(ne_lat, sw_lon), Point(sw_lat, ne_lon))
+        # Talks to api/proxy/web/search/v2 directly (same endpoint pycaching's
+        # search_rect uses) so found/DNF flags can be read from the boolean
+        # VALUES. pycaching 4.5 marks found by key presence, which flips every
+        # cache to "found" if the server sends userFound: false explicitly.
+        params_base = {
+            # box is upper-left (N,W) then lower-right (S,E) per gc.com/c:geo
+            "box": f"{ne_lat},{sw_lon},{sw_lat},{ne_lon}",
+            "asc": "true",
+            "sort": "datelastvisited",
+            # 'hf' (hide found) deliberately absent: found caches ARE included
+        }
 
         def run(gc):
             results = []
             rate_limited = False
-            try:
-                for cache in gc.search_rect(rect, limit=limit, wait_sleep=False):
-                    if cache is None:  # rate limited with wait_sleep=False
-                        rate_limited = True
-                        break
-                    s = _summary_dict(cache)
-                    if s["lat"] is not None:  # PM-only w/o coords can't be mapped
+            total = None
+            offset = 0
+            take = min(limit, 200)
+            while offset < limit and (total is None or offset < total):
+                params = dict(params_base, take=take, skip=offset)
+                try:
+                    resp = gc._request(gc._urls["api_search"], params=params, expect="json")
+                except errors.TooManyRequestsError:
+                    rate_limited = True
+                    break
+                for record in resp.get("results", []):
+                    s = _record_summary(record)
+                    if s["wp"] and s["lat"] is not None:
                         results.append(s)
-            except errors.TooManyRequestsError as e:
-                raise GCError(429, "rate_limited", "geocaching.com rate limit hit, wait a bit") from e
+                total = resp.get("total") or 0
+                offset += take
             return {"caches": results, "rateLimited": rate_limited}
 
         return self._call(run)
