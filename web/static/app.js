@@ -275,9 +275,14 @@ function initMap() {
   });
   state.map.on('dragstart', () => setFollow(false));
   installDoubleTapZoom();
-  state.map.on('popupopen', (e) => {
-    const card = e.popup.getElement().querySelector('.callout-card');
-    if (card) card.onclick = () => { state.map.closePopup(); openDetail(card.dataset.wp); };
+  // Delegated: survives setPopupContent re-renders while the popup is open,
+  // and makes every pixel of the callout card open the detail.
+  document.addEventListener('click', (e) => {
+    const card = e.target.closest('.callout-card');
+    if (card && card.dataset.wp) {
+      state.map.closePopup();
+      openDetail(card.dataset.wp);
+    }
   });
   scheduleSearch();
 }

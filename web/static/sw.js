@@ -1,7 +1,7 @@
 /* Service worker: offline app shell + opportunistic map-tile cache.
  * Bump VERSION whenever any shell file changes.
  */
-const VERSION = 'v6';
+const VERSION = 'v7';
 const SHELL_CACHE = `shell-${VERSION}`;
 const TILE_CACHE = 'tiles';
 const TILE_LIMIT = 1000;
