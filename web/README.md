@@ -12,10 +12,14 @@ iPhone Safari ──HTTPS (Tailscale)──▶ Raspberry Pi
 Browser ──────────────────────────▶ api.mapy.com (map tiles, direct)
 ```
 
-Features: Mapy.com outdoor/basic/aerial/winter maps, live cache search as you
-pan, cache detail with hint + waypoints, log submission with an offline queue,
-compass navigation, "save offline" caches in the browser's IndexedDB, and
-visited map tiles cached for offline use.
+Features (Cachly-inspired UI): Mapy.com outdoor/basic/aerial/winter maps,
+live cache search as you pan with type/D/T/found filters (Map + List views),
+type-colored pins with callout cards, cache detail with hint and quick-log on
+top, log submission with an offline queue, compass navigation, one-tap
+handoff to turn-by-turn navigation in the Mapy.cz app, radar mode (proximity
+chime + banner while the app is open; the screen is kept awake), "save
+offline" per cache plus bulk save of everything in view (capped at 50 per
+run), and visited map tiles cached for offline use.
 
 The server runs on **any computer with Python 3.9+** — a Raspberry Pi, a
 Windows/Mac/Linux PC, a NAS, or a small cloud VM. Sections 1a/1b show the two

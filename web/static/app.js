@@ -1,29 +1,63 @@
-/* cgeo web – single-file app logic.
- * Tabs: map (Leaflet + Mapy.com tiles), saved (offline caches), settings.
- * Detail sheet with hint / waypoints / log form; compass overlay; offline
- * log queue in IndexedDB flushed when connectivity returns.
+/* cgeo web – Cachly-inspired UI.
+ * Live tab (map/list + filters), saved tab, settings.
+ * Teardrop type-colored pins, callout cards, detail sheet with hint and
+ * quick log on top, Mapy.cz navigation handoff, offline log queue,
+ * radar mode with proximity alerts (screen must stay on – iOS PWA limit).
  */
 
 'use strict';
+
+const TYPES = {
+  traditional: { color: '#3d9948', glyph: 'T', label: 'Traditional' },
+  multicache:  { color: '#f9a825', glyph: 'M', label: 'Multi' },
+  mystery:     { color: '#26418f', glyph: '?', label: 'Mystery' },
+  letterbox:   { color: '#00897b', glyph: 'L', label: 'Letterbox' },
+  earthcache:  { color: '#6d4c41', glyph: 'E', label: 'Earth' },
+  virtual:     { color: '#78909c', glyph: 'V', label: 'Virtual' },
+  webcam:      { color: '#546e7a', glyph: 'W', label: 'Webcam' },
+  wherigo:     { color: '#7b1fa2', glyph: 'G', label: 'Wherigo' },
+  event:       { color: '#e53935', glyph: '★', label: 'Event' },
+  mega_event:  { color: '#e53935', glyph: '★', label: 'Mega' },
+  giga_event:  { color: '#e53935', glyph: '★', label: 'Giga' },
+  cito:        { color: '#e53935', glyph: '♻', label: 'CITO' },
+};
+const FILTER_CHIP_TYPES = ['traditional', 'multicache', 'mystery', 'letterbox', 'earthcache', 'virtual', 'wherigo', 'event'];
+const EVENT_ALIASES = { mega_event: 'event', giga_event: 'event', cito: 'event' };
+
+const DEFAULT_FILTERS = {
+  types: ['traditional'],
+  hideFound: false,
+  hideDisabled: true,
+  maxD: 5,
+  maxT: 5,
+};
 
 const state = {
   config: { mapyApiKey: '', fake: false },
   map: null,
   tileLayer: null,
   mapset: localStorage.getItem('mapset') || 'outdoor',
+  view: 'map',
   markers: new Map(),      // wp -> L.Marker
-  wpMarkers: [],           // waypoint markers for the open cache
+  cacheData: new Map(),    // wp -> summary dict (drives filters/list/radar)
+  filters: loadFilters(),
   searchTimer: null,
   lastBboxKey: '',
   posMarker: null,
   accCircle: null,
   watchId: null,
   follow: false,
-  lastPosition: null,      // GeolocationPosition
-  compassTarget: null,     // {name, lat, lon}
+  lastPosition: null,
+  compassTarget: null,
   heading: null,
   flushing: false,
-  currentDetail: null,
+  radar: {
+    on: false,
+    radius: Number(localStorage.getItem('radarRadius') || 100),
+    alerted: new Map(),    // wp -> alert timestamp
+    wakeLock: null,
+    audioCtx: null,
+  },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -31,14 +65,22 @@ const esc = (s) => (s == null ? '' : String(s)
   .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;'));
 
+function loadFilters() {
+  try {
+    const f = JSON.parse(localStorage.getItem('filters'));
+    if (f && Array.isArray(f.types)) return { ...DEFAULT_FILTERS, ...f };
+  } catch { /* fall through */ }
+  return { ...DEFAULT_FILTERS };
+}
+function saveFilters() { localStorage.setItem('filters', JSON.stringify(state.filters)); }
+
 async function api(path, opts) {
   const res = await fetch(path, opts);
   let body = null;
-  try { body = await res.json(); } catch { /* non-JSON error page */ }
+  try { body = await res.json(); } catch { /* non-JSON */ }
   if (!res.ok) {
     const msg = body && body.detail && (body.detail.message || body.detail.code)
-      ? (body.detail.message || body.detail.code)
-      : `HTTP ${res.status}`;
+      ? (body.detail.message || body.detail.code) : `HTTP ${res.status}`;
     const err = new Error(msg);
     err.status = res.status;
     throw err;
@@ -46,7 +88,66 @@ async function api(path, opts) {
   return body;
 }
 
-/* ---------------- map ---------------- */
+/* ---------------- helpers ---------------- */
+
+function toRad(d) { return (d * Math.PI) / 180; }
+
+function bearingTo(from, to) {
+  const f1 = toRad(from.lat); const f2 = toRad(to.lat);
+  const dl = toRad(to.lon - from.lon);
+  const y = Math.sin(dl) * Math.cos(f2);
+  const x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+function distanceM(from, to) {
+  const R = 6371000;
+  const f1 = toRad(from.lat); const f2 = toRad(to.lat);
+  const df = toRad(to.lat - from.lat); const dl = toRad(to.lon - from.lon);
+  const a = Math.sin(df / 2) ** 2 + Math.cos(f1) * Math.cos(f2) * Math.sin(dl / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function fmtDist(m) {
+  if (m == null) return '';
+  return m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km` : `${Math.round(m)} m`;
+}
+
+function herePos() {
+  if (!state.lastPosition) return null;
+  return { lat: state.lastPosition.coords.latitude, lon: state.lastPosition.coords.longitude };
+}
+
+function typeInfo(t) { return TYPES[t] || { color: '#9e9e9e', glyph: '•', label: t || '?' }; }
+
+function ratingDots(v) {
+  let html = '<span class="dots">';
+  for (let i = 1; i <= 5; i++) {
+    const f = Math.max(0, Math.min(1, (v ?? 0) - (i - 1))) * 100;
+    html += `<span class="d" style="--f:${f}%"></span>`;
+  }
+  return html + '</span>';
+}
+
+function sizeDots(size) {
+  const level = { micro: 1, small: 2, regular: 3, large: 4 }[size] || 0;
+  let html = '<span class="dots size">';
+  for (let i = 1; i <= 4; i++) {
+    html += `<span class="d s${i} ${level >= i ? 'on' : ''}"></span>`;
+  }
+  if (!level) html += '<span class="q">?</span>';
+  return html + '</span>';
+}
+
+function mapyRouteURL(target) {
+  const here = herePos();
+  let url = `https://mapy.com/fnc/v1/route?end=${target.lon},${target.lat}` +
+            `&routeType=foot_fast&navigate=true&mapset=outdoor`;
+  if (here) url += `&start=${here.lon},${here.lat}`;
+  return url;
+}
+
+/* ---------------- map & pins ---------------- */
 
 function tileLayerFor(mapset, key) {
   if (key) {
@@ -61,6 +162,54 @@ function tileLayerFor(mapset, key) {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
   });
+}
+
+const PIN_PATH = 'M14 1C7 1 1.5 6.6 1.5 13.5 1.5 23 14 37 14 37s12.5-14 12.5-23.5C26.5 6.6 21 1 14 1z';
+
+function pinIcon(c) {
+  const t = typeInfo(c.type);
+  const disabled = c.status && c.status !== 'enabled';
+  let fill = t.color;
+  let glyph = t.glyph;
+  let glyphStyle = '';
+  if (c.found) {
+    fill = '#fbc02d';
+    glyph = '☺';
+    glyphStyle = 'color:#5d4037;font-size:15px;';
+  }
+  const html =
+    `<div class="pin-wrap pin-pop ${disabled ? 'dim' : ''}">
+      <svg width="28" height="38" viewBox="0 0 28 38">
+        <path d="${PIN_PATH}" fill="${fill}" stroke="#fff" stroke-width="1.6"/>
+        <circle cx="14" cy="13.5" r="8.6" fill="rgba(255,255,255,.22)"/>
+      </svg>
+      <span class="pin-glyph" style="${glyphStyle}">${glyph}</span>
+    </div>`;
+  return L.divIcon({ className: '', html, iconSize: [28, 38], iconAnchor: [14, 37], popupAnchor: [0, -34] });
+}
+
+function calloutHTML(c) {
+  const t = typeInfo(c.type);
+  const here = herePos();
+  const dist = here && c.lat != null ? fmtDist(distanceM(here, c)) : null;
+  return `
+    <div class="callout-card" data-wp="${esc(c.wp)}">
+      <div class="callout-head">
+        <div class="co-name">${esc(c.name)}</div>
+        <div class="co-type-badge" style="background:${t.color}">${c.found ? '☺' : t.glyph}</div>
+      </div>
+      <div class="co-meta">
+        ${dist ? `<span>${dist}</span>` : ''}
+        <span>♥ ${c.favorites ?? 0}</span>
+        ${c.status && c.status !== 'enabled' ? `<span>⚠ ${esc(c.status)}</span>` : ''}
+      </div>
+      <div class="co-ratings">
+        <div class="co-rate"><div class="lab">Difficulty</div>${ratingDots(c.difficulty)}</div>
+        <div class="co-rate"><div class="lab">Terrain</div>${ratingDots(c.terrain)}</div>
+        <div class="co-rate"><div class="lab">Size</div>${sizeDots(c.size)}</div>
+        <div class="co-code">${esc(c.wp)}</div>
+      </div>
+    </div>`;
 }
 
 function initMap() {
@@ -80,6 +229,10 @@ function initMap() {
     scheduleSearch();
   });
   state.map.on('dragstart', () => setFollow(false));
+  state.map.on('popupopen', (e) => {
+    const card = e.popup.getElement().querySelector('.callout-card');
+    if (card) card.onclick = () => { state.map.closePopup(); openDetail(card.dataset.wp); };
+  });
   scheduleSearch();
 }
 
@@ -111,7 +264,7 @@ async function runSearch() {
   try {
     const data = await api(`/api/caches?ne_lat=${b.getNorth()}&ne_lon=${b.getEast()}` +
       `&sw_lat=${b.getSouth()}&sw_lon=${b.getWest()}&limit=200`);
-    renderCaches(data.caches);
+    ingestCaches(data.caches);
     if (data.rateLimited) showBanner('geocaching.com rate limit – some results missing', 4000);
   } catch (e) {
     state.lastBboxKey = '';
@@ -121,47 +274,117 @@ async function runSearch() {
   }
 }
 
-const TYPE_GLYPHS = {
-  traditional: '📦', multicache: '🧭', mystery: '❓', letterbox: '✉️',
-  earthcache: '🌍', virtual: '👻', webcam: '📷', wherigo: '🎮',
-  event: '🎪', mega_event: '🎪', giga_event: '🎪', cito: '🗑',
-};
-
-function cacheIcon(c) {
-  const cls = ['cache-marker', `t-${c.type}`];
-  if (c.found) cls.push('found');
-  if (c.status && c.status !== 'enabled') cls.push('disabled');
-  return L.divIcon({
-    className: '',
-    html: `<div class="${cls.join(' ')}">${TYPE_GLYPHS[c.type] || '📦'}</div>`,
-    iconSize: [26, 26],
-    iconAnchor: [13, 13],
-  });
+function matchesFilter(c) {
+  const f = state.filters;
+  const t = EVENT_ALIASES[c.type] || c.type;
+  if (f.types.length && !f.types.includes(t)) return false;
+  if (f.hideFound && c.found) return false;
+  if (f.hideDisabled && c.status && c.status !== 'enabled') return false;
+  if ((c.difficulty ?? 1) > f.maxD) return false;
+  if ((c.terrain ?? 1) > f.maxT) return false;
+  return true;
 }
 
-function renderCaches(caches) {
-  const seen = new Set();
+function ingestCaches(caches) {
   for (const c of caches) {
     if (!c.wp || c.lat == null) continue;
-    seen.add(c.wp);
-    const existing = state.markers.get(c.wp);
-    if (existing) {
-      existing.setLatLng([c.lat, c.lon]);
-      existing.setIcon(cacheIcon(c));
-    } else {
-      const m = L.marker([c.lat, c.lon], { icon: cacheIcon(c) })
+    state.cacheData.set(c.wp, c);
+  }
+  applyFilters();
+}
+
+function applyFilters() {
+  for (const [wp, c] of state.cacheData) {
+    const show = matchesFilter(c);
+    const existing = state.markers.get(wp);
+    if (show && !existing) {
+      const m = L.marker([c.lat, c.lon], { icon: pinIcon(c) })
         .addTo(state.map)
-        .on('click', () => openDetail(c.wp));
-      state.markers.set(c.wp, m);
+        .bindPopup(calloutHTML(c), { className: 'callout', closeButton: false, maxWidth: 300 });
+      state.markers.set(wp, m);
+    } else if (show && existing) {
+      existing.setLatLng([c.lat, c.lon]);
+      existing.setIcon(pinIcon(c));
+      existing.setPopupContent(calloutHTML(c));
+    } else if (!show && existing) {
+      state.map.removeLayer(existing);
+      state.markers.delete(wp);
     }
   }
-  // keep markers from other areas: they do no harm and help panning back
-  if (state.markers.size > 800) {
-    for (const [wp, m] of state.markers) {
-      if (!seen.has(wp)) { state.map.removeLayer(m); state.markers.delete(wp); }
-      if (state.markers.size <= 400) break;
+  // cap memory: drop offscreen-and-old data when it grows huge
+  if (state.cacheData.size > 1500) {
+    const b = state.map.getBounds();
+    for (const [wp, c] of state.cacheData) {
+      if (state.cacheData.size <= 800) break;
+      if (!b.contains([c.lat, c.lon])) {
+        const m = state.markers.get(wp);
+        if (m) { state.map.removeLayer(m); state.markers.delete(wp); }
+        state.cacheData.delete(wp);
+      }
     }
   }
+  updateFilterBadge();
+  if (state.view === 'list') renderLiveList();
+}
+
+function activeFilterCount() {
+  const f = state.filters;
+  let n = 0;
+  if (f.types.length && f.types.length < FILTER_CHIP_TYPES.length) n++;
+  if (f.hideFound) n++;
+  if (f.hideDisabled) n++;
+  if (f.maxD < 5) n++;
+  if (f.maxT < 5) n++;
+  return n;
+}
+
+function updateFilterBadge() {
+  const n = activeFilterCount();
+  const el = $('filter-badge');
+  el.textContent = n;
+  el.classList.toggle('hidden', n === 0);
+}
+
+/* ---------------- live list view ---------------- */
+
+function listRowHTML(c, dist) {
+  const t = typeInfo(c.type);
+  return `
+    <li data-wp="${esc(c.wp)}">
+      <div class="li-badge" style="background:${c.found ? '#fbc02d' : t.color}">${c.found ? '☺' : t.glyph}</div>
+      <div class="li-main">
+        <div class="l-name">${esc(c.name)}</div>
+        <div class="l-sub">
+          <span>${esc(c.wp)}</span>
+          <span>D${c.difficulty ?? '?'} T${c.terrain ?? '?'}</span>
+          <span>${esc(c.size || '')}</span>
+        </div>
+      </div>
+      <div class="l-dist">${dist != null ? fmtDist(dist) : ''}</div>
+    </li>`;
+}
+
+function renderLiveList() {
+  const here = herePos();
+  const center = here || (() => { const c = state.map.getCenter(); return { lat: c.lat, lon: c.lng }; })();
+  const rows = [...state.cacheData.values()]
+    .filter(matchesFilter)
+    .map((c) => ({ c, dist: distanceM(center, c) }))
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, 150);
+  $('live-empty').classList.toggle('hidden', rows.length > 0);
+  const ul = $('live-list-ul');
+  ul.innerHTML = rows.map((r) => listRowHTML(r.c, r.dist)).join('');
+  ul.querySelectorAll('li').forEach((li) => { li.onclick = () => openDetail(li.dataset.wp); });
+}
+
+function setView(view) {
+  state.view = view;
+  document.querySelectorAll('#seg-view button').forEach((b) =>
+    b.classList.toggle('active', b.dataset.view === view));
+  $('live-list').classList.toggle('hidden', view !== 'list');
+  if (view === 'list') renderLiveList();
+  else setTimeout(() => state.map.invalidateSize(), 60);
 }
 
 /* ---------------- geolocation ---------------- */
@@ -194,12 +417,122 @@ function onPosition(pos) {
   }
   if (state.follow) state.map.panTo(ll);
   if (state.compassTarget) updateCompass();
+  if (state.radar.on) radarCheck();
+}
+
+/* ---------------- radar mode ---------------- */
+
+async function toggleRadar() {
+  const r = state.radar;
+  if (r.on) {
+    r.on = false;
+    r.alerted.clear();
+    $('btn-radar').classList.remove('radar-on');
+    $('radar-alert').classList.add('hidden');
+    if (r.wakeLock) { try { await r.wakeLock.release(); } catch { /* ok */ } r.wakeLock = null; }
+    showBanner('Radar off', 1500);
+    return;
+  }
+  r.on = true;
+  $('btn-radar').classList.add('radar-on');
+  startGeolocation();
+  initAudio();          // user gesture: unlock audio now
+  await acquireWakeLock();
+  showBanner(`Radar on – alerts within ${r.radius} m. Keep the app open.`, 3500);
+  radarCheck();
+}
+
+async function acquireWakeLock() {
+  if (!('wakeLock' in navigator)) return;
+  try {
+    state.radar.wakeLock = await navigator.wakeLock.request('screen');
+    state.radar.wakeLock.addEventListener('release', () => { state.radar.wakeLock = null; });
+  } catch { /* not fatal */ }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.radar.on && !state.radar.wakeLock) {
+    acquireWakeLock();
+  }
+});
+
+function initAudio() {
+  const r = state.radar;
+  if (!r.audioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) r.audioCtx = new Ctx();
+  }
+  if (r.audioCtx && r.audioCtx.state === 'suspended') r.audioCtx.resume();
+}
+
+function radarBeep() {
+  const ctx = state.radar.audioCtx;
+  if (!ctx) return;
+  const t0 = ctx.currentTime;
+  [[880, 0], [1320, 0.18], [880, 0.36], [1320, 0.54]].forEach(([freq, dt]) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = freq;
+    osc.type = 'sine';
+    gain.gain.setValueAtTime(0.001, t0 + dt);
+    gain.gain.exponentialRampToValueAtTime(0.5, t0 + dt + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + dt + 0.16);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t0 + dt);
+    osc.stop(t0 + dt + 0.2);
+  });
+}
+
+function radarCheck() {
+  const r = state.radar;
+  const here = herePos();
+  if (!here) return;
+  const now = Date.now();
+  let nearest = null;
+
+  for (const c of state.cacheData.values()) {
+    if (!matchesFilter(c) || c.found) continue;
+    if (c.status && c.status !== 'enabled') continue;
+    const d = distanceM(here, c);
+    // hysteresis: re-arm once clearly outside the radius, re-alert after 10 min
+    const last = r.alerted.get(c.wp);
+    if (last && (d > r.radius * 1.5 || now - last > 10 * 60 * 1000)) r.alerted.delete(c.wp);
+    if (d <= r.radius && !r.alerted.get(c.wp)) {
+      if (!nearest || d < nearest.d) nearest = { c, d };
+    }
+  }
+
+  if (nearest) {
+    r.alerted.set(nearest.c.wp, now);
+    radarBeep();
+    const el = $('radar-alert');
+    el.innerHTML = `<b>${esc(nearest.c.name)}</b>${Math.round(nearest.d)} m away · tap to open`;
+    el.classList.remove('hidden');
+    el.onclick = () => { el.classList.add('hidden'); openDetail(nearest.c.wp); };
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.add('hidden'), 15000);
+    notifyLocal(nearest.c, nearest.d);
+  }
+}
+
+async function notifyLocal(c, dist) {
+  // Best effort – iOS shows these only for installed PWAs with permission.
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (reg) {
+      reg.showNotification('Geocache nearby', {
+        body: `${c.name} – ${Math.round(dist)} m`,
+        tag: `radar-${c.wp}`,
+      });
+    }
+  } catch { /* unsupported – the in-app banner is the primary alert */ }
 }
 
 /* ---------------- detail sheet ---------------- */
 
 async function openDetail(wp) {
-  openSheet('<p class="note">Loading…</p>');
+  openSheet(wp, '<p class="note" style="padding:16px">Loading…</p>');
   let detail = null;
   let offline = false;
   try {
@@ -209,88 +542,176 @@ async function openDetail(wp) {
     offline = true;
     if (!detail) {
       $('sheet-content').innerHTML =
-        `<p class="error-text">Could not load ${esc(wp)}: ${esc(e.message)}</p>`;
+        `<p class="error-text" style="padding:16px">Could not load ${esc(wp)}: ${esc(e.message)}</p>`;
       return;
     }
   }
-  state.currentDetail = detail;
   const saved = !!(await DB.getCache(wp));
   renderDetail(detail, { offline, saved });
 }
 
+function gcCoords(lat, lon) {
+  const f = (v, isLat) => {
+    const hemi = isLat ? (v >= 0 ? 'N' : 'S') : (v >= 0 ? 'E' : 'W');
+    const a = Math.abs(v);
+    const deg = Math.floor(a);
+    const min = (a - deg) * 60;
+    return `${hemi} ${String(deg).padStart(isLat ? 2 : 3, '0')}° ${min.toFixed(3)}'`;
+  };
+  return `${f(lat, true)} ${f(lon, false)}`;
+}
+
+const ICONS = {
+  bulb: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2V18h6v-1.3c0-.7.4-1.5 1-2A7 7 0 0 0 12 2zM9 20a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1H9v1z"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 1.5V8h4.5L14 3.5zM8 12h8v1.6H8V12zm0 4h8v1.6H8V16z"/></svg>',
+  pen: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.2V21h3.8L17.9 9.9l-3.8-3.8L3 17.2zM20.7 7.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8 1.8-1.8z"/></svg>',
+  flag: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 2v20h2v-8h10l-2.5-4L18 6H8V2H6z"/></svg>',
+  compass: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm4.5 5.5-2.6 6.4-6.4 2.6 2.6-6.4 6.4-2.6z"/></svg>',
+  mapy: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 14.5 9 2.5 2.5 0 0 1 12 11.5z"/></svg>',
+};
+
 function renderDetail(d, flags) {
+  const t = typeInfo(d.type);
+  const here = herePos();
+  const dist = here && d.lat != null ? fmtDist(distanceM(here, d)) : '';
+  const founds = d.logCounts && d.logCounts.found_it != null ? d.logCounts.found_it : null;
   const el = $('sheet-content');
-  const stars = (v) => (v == null ? '?' : v);
+
   el.innerHTML = `
-    <h2>${esc(d.name)}</h2>
-    <div class="meta">${esc(d.wp)} · by ${esc(d.author || '?')} · hidden ${esc(d.hidden || '?')}
-      ${flags.offline ? ' · <b>offline copy</b>' : ''}</div>
-    <div class="badges">
-      <span class="badge">${esc(d.type || '?')}</span>
-      <span class="badge">D ${stars(d.difficulty)}</span>
-      <span class="badge">T ${stars(d.terrain)}</span>
-      <span class="badge">${esc(d.size || '?')}</span>
-      ${d.favorites != null ? `<span class="badge">♥ ${d.favorites}</span>` : ''}
-      ${d.status && d.status !== 'enabled' ? `<span class="badge">⚠ ${esc(d.status)}</span>` : ''}
-      ${d.found ? '<span class="badge">✓ found</span>' : ''}
+    <div class="dhead">
+      <div class="dh-top">
+        <h2>${esc(d.name)}</h2>
+        <div class="co-type-badge" style="background:${d.found ? '#fbc02d' : t.color}">${d.found ? '☺' : t.glyph}</div>
+      </div>
+      <div class="placed">Placed by <b>${esc(d.author || '?')}</b>${d.hidden ? ` on ${esc(d.hidden)}` : ''}
+        ${flags.offline ? ' · <b>offline copy</b>' : ''}
+        ${d.status && d.status !== 'enabled' ? ` · ⚠ ${esc(d.status)}` : ''}</div>
+      <div class="drates">
+        <div><div class="lab">Difficulty</div>${ratingDots(d.difficulty)}</div>
+        <div><div class="lab">Terrain</div>${ratingDots(d.terrain)}</div>
+        <div><div class="lab">Size</div>${sizeDots(d.size)}</div>
+      </div>
     </div>
-    <div class="actions">
-      <button class="btn" id="d-compass">Navigate</button>
-      <button class="btn secondary" id="d-save">${flags.saved ? 'Remove offline' : 'Save offline'}</button>
+    ${d.lat != null ? `<div class="dcoords"><span>${gcCoords(d.lat, d.lon)}</span><span class="dist">${dist}</span></div>` : ''}
+    <div class="dstats">
+      <div>♥ ${d.favorites ?? 0}</div>
+      ${founds != null ? `<div>☺ ${founds}</div>` : ''}
+      <div>${esc(t.label)}</div>
     </div>
-    ${d.hint ? `
-      <div class="hint-box" id="d-hint">
-        <b>Hint</b> (tap to reveal)
-        <div class="hint-text">${esc(d.hint)}</div>
-      </div>` : ''}
-    <div class="desc">${d.summaryHtml ? `<p><i>${d.summaryHtml}</i></p>` : ''}${d.descriptionHtml || ''}</div>
-    ${(d.waypoints || []).length ? `<h3>Waypoints</h3>` +
-      d.waypoints.map((w) => `
-        <div class="wp-row"><b>${esc(w.id)}</b> ${esc(w.type || '')}
-          ${w.location ? `· ${w.location.lat.toFixed(5)}, ${w.location.lon.toFixed(5)}` : ''}
-          ${w.note ? `<br><span class="note">${esc(w.note)}</span>` : ''}</div>`).join('') : ''}
-    <h3>Log this cache</h3>
-    <div class="log-form">
-      <select id="log-type">
-        <option value="found_it">Found it</option>
-        <option value="didnt_find_it">Didn't find it</option>
-        <option value="note">Write note</option>
-      </select>
-      <input type="date" id="log-date" value="${new Date().toISOString().slice(0, 10)}">
-      <textarea id="log-text" placeholder="TFTC!"></textarea>
-      <button class="btn" id="log-submit">Submit log</button>
-      <div class="note" id="log-status"></div>
+
+    <div class="dactions">
+      <button class="btn" id="d-log-btn">Log Geocache</button>
+      <button class="btn secondary round" id="d-compass" title="Compass">${ICONS.compass}</button>
+      <button class="btn secondary round" id="d-mapy" title="Navigate in Mapy.cz">${ICONS.mapy}</button>
     </div>
-    <p class="note"><a href="${esc(d.url)}" target="_blank" rel="noopener">Open on geocaching.com ↗</a></p>
+
+    <div class="drows">
+      <div id="d-logform-holder"></div>
+      ${d.hint ? `
+        <button class="drow" id="row-hint">
+          <span class="ric">${ICONS.bulb}</span><span class="rlabel">Hint</span><span class="chev">›</span>
+        </button>
+        <div class="rbody hidden" id="body-hint"><div class="hint-text">${esc(d.hint)}</div></div>` : ''}
+      <button class="drow" id="row-desc">
+        <span class="ric">${ICONS.doc}</span><span class="rlabel">Description</span><span class="chev">›</span>
+      </button>
+      <div class="rbody hidden" id="body-desc">
+        ${d.summaryHtml ? `<p><i>${d.summaryHtml}</i></p>` : ''}${d.descriptionHtml || '<p class="note">No description stored.</p>'}
+      </div>
+      ${(d.waypoints || []).length ? `
+        <button class="drow" id="row-wp">
+          <span class="ric">${ICONS.flag}</span><span class="rlabel">Waypoints</span>
+          <span class="rmeta">${d.waypoints.length}</span><span class="chev">›</span>
+        </button>
+        <div class="rbody hidden" id="body-wp">
+          ${d.waypoints.map((w, i) => `
+            <div class="wp-row"><b>${esc(w.id)}</b> ${esc(w.type || '')}
+              ${w.location ? `· ${gcCoords(w.location.lat, w.location.lon)}` : ''}
+              ${w.note ? `<br><span class="note">${esc(w.note)}</span>` : ''}
+              ${w.location ? `<div class="wp-actions"><button data-wpi="${i}" class="wp-nav">Compass</button></div>` : ''}
+            </div>`).join('')}
+        </div>` : ''}
+    </div>
+
+    <div class="drows">
+      <button class="drow" id="d-save">
+        <span class="ric" style="background:${flags.saved ? '#e53935' : 'var(--green)'}">${ICONS.doc}</span>
+        <span class="rlabel">${flags.saved ? 'Remove offline copy' : 'Save offline'}</span>
+      </button>
+    </div>
+    <div class="link-row"><a href="${esc(d.url)}" target="_blank" rel="noopener">Open on geocaching.com ↗</a></div>
   `;
 
-  const hint = $('d-hint');
-  if (hint) hint.onclick = () => hint.classList.toggle('revealed');
+  $('sheet-code').textContent = d.wp;
 
+  const toggleRow = (rowId, bodyId) => {
+    const row = $(rowId);
+    if (!row) return;
+    row.onclick = () => {
+      row.classList.toggle('open');
+      $(bodyId).classList.toggle('hidden');
+    };
+  };
+  toggleRow('row-hint', 'body-hint');
+  toggleRow('row-desc', 'body-desc');
+  toggleRow('row-wp', 'body-wp');
+
+  $('d-log-btn').onclick = () => toggleLogForm(d);
   $('d-compass').onclick = () => {
     closeSheet();
     openCompass({ name: d.name, lat: d.lat, lon: d.lon });
   };
+  $('d-mapy').onclick = () => window.open(mapyRouteURL({ lat: d.lat, lon: d.lon }), '_blank');
+
+  el.querySelectorAll('.wp-nav').forEach((btn) => {
+    btn.onclick = () => {
+      const w = d.waypoints[Number(btn.dataset.wpi)];
+      if (!w || !w.location) return;
+      closeSheet();
+      openCompass({ name: `${d.wp} ${w.id}`, lat: w.location.lat, lon: w.location.lon });
+    };
+  });
 
   $('d-save').onclick = async () => {
-    if (flags.saved) {
-      await DB.deleteCache(d.wp);
-      flags.saved = false;
-    } else {
-      await DB.saveCache(d);
-      flags.saved = true;
-    }
+    if (flags.saved) { await DB.deleteCache(d.wp); flags.saved = false; }
+    else { await DB.saveCache(d); flags.saved = true; }
     renderDetail(d, flags);
     refreshSaved();
   };
+}
 
+let logFormType = 'found_it';
+
+function toggleLogForm(d) {
+  const holder = $('d-logform-holder');
+  if (holder.innerHTML) { holder.innerHTML = ''; return; }
+  logFormType = 'found_it';
+  holder.innerHTML = `
+    <div class="rbody log-form">
+      <div class="logtypes">
+        <button data-t="found_it" class="sel">Found it</button>
+        <button data-t="didnt_find_it">DNF</button>
+        <button data-t="note">Note</button>
+      </div>
+      <input type="date" id="log-date" value="${new Date().toISOString().slice(0, 10)}">
+      <textarea id="log-text" placeholder="TFTC!"></textarea>
+      <button class="btn" id="log-submit">Submit log</button>
+      <div class="note" id="log-status"></div>
+    </div>`;
+  holder.querySelectorAll('.logtypes button').forEach((b) => {
+    b.onclick = () => {
+      holder.querySelectorAll('.logtypes button').forEach((x) => x.classList.remove('sel'));
+      b.classList.add('sel');
+      logFormType = b.dataset.t;
+    };
+  });
   $('log-submit').onclick = () => submitLog(d.wp);
 }
 
 async function submitLog(wp) {
   const entry = {
     wp,
-    type: $('log-type').value,
+    type: logFormType,
     text: $('log-text').value.trim(),
     date: $('log-date').value,
   };
@@ -318,11 +739,71 @@ async function submitLog(wp) {
   }
 }
 
-function openSheet(html) {
+function openSheet(code, html) {
+  $('sheet-code').textContent = code || '';
   $('sheet-content').innerHTML = html;
   $('sheet').classList.remove('hidden');
 }
 function closeSheet() { $('sheet').classList.add('hidden'); }
+
+/* ---------------- bulk area save (c:geo "store offline") ---------------- */
+
+const bulk = { running: false, cancel: false };
+
+async function saveArea() {
+  if (bulk.running) { bulk.cancel = true; return; }
+
+  const b = state.map.getBounds();
+  const candidates = [...state.cacheData.values()]
+    .filter((c) => matchesFilter(c) && !c.pmOnly && b.contains([c.lat, c.lon]));
+
+  const todo = [];
+  for (const c of candidates) {
+    if (!(await DB.getCache(c.wp))) todo.push(c);
+  }
+
+  const CAP = 50; // protect the gc.com account – each save is a full page fetch
+  const skippedCap = Math.max(0, todo.length - CAP);
+  const queue = todo.slice(0, CAP);
+
+  if (!queue.length) {
+    showBanner(candidates.length
+      ? 'Everything in view is already saved.'
+      : 'No caches in view match your filter.', 3000);
+    return;
+  }
+
+  bulk.running = true;
+  bulk.cancel = false;
+  const pill = $('search-spinner');
+  let done = 0;
+  let failed = 0;
+  pill.classList.remove('hidden');
+  pill.onclick = () => { bulk.cancel = true; };
+
+  for (const c of queue) {
+    if (bulk.cancel) break;
+    pill.innerHTML = `<span class="pulse"></span>Saving ${done + 1}/${queue.length} — tap to cancel`;
+    try {
+      const detail = await api(`/api/cache/${c.wp}`);
+      await DB.saveCache(detail);
+      done++;
+    } catch {
+      failed++;
+    }
+    await new Promise((r) => setTimeout(r, 400)); // stay human-paced
+  }
+
+  bulk.running = false;
+  pill.onclick = null;
+  pill.innerHTML = '<span class="pulse"></span>Searching…';
+  pill.classList.add('hidden');
+  let msg = bulk.cancel ? `Cancelled — ${done} saved.` : `Saved ${done} caches for offline.`;
+  if (failed) msg += ` ${failed} failed.`;
+  if (skippedCap) msg += ` ${skippedCap} skipped (max ${CAP} per run).`;
+  showBanner(msg, 5000);
+  refreshSaved();
+}
 
 /* ---------------- pending log queue ---------------- */
 
@@ -341,11 +822,9 @@ async function flushPending() {
         await DB.deletePending(entry.id);
       } catch (e) {
         if (e.status && e.status < 500 && e.status !== 429) {
-          // permanently rejected – drop it so it does not retry forever
           await DB.deletePending(entry.id);
           showBanner(`Queued log for ${entry.wp} rejected: ${e.message}`, 5000);
         }
-        // network/5xx/429: keep and retry next flush
       }
     }
   } finally {
@@ -373,12 +852,13 @@ function openCompass(target) {
       typeof DeviceOrientationEvent.requestPermission === 'function') {
     DeviceOrientationEvent.requestPermission().then((p) => {
       if (p === 'granted') window.addEventListener('deviceorientation', onOrientation);
-      else $('compass-sub').textContent = 'Compass permission denied – arrow shows bearing from north.';
+      else $('compass-sub').textContent = 'Compass permission denied – arrow relative to north.';
     }).catch(() => {});
   } else {
     window.addEventListener('deviceorientationabsolute', onOrientation);
     window.addEventListener('deviceorientation', onOrientation);
   }
+  $('compass-mapy').onclick = () => window.open(mapyRouteURL(target), '_blank');
   updateCompass();
 }
 
@@ -391,51 +871,29 @@ function closeCompass() {
 
 function onOrientation(e) {
   if (typeof e.webkitCompassHeading === 'number') {
-    state.heading = e.webkitCompassHeading;        // iOS: degrees from north, CW
+    state.heading = e.webkitCompassHeading;
   } else if (e.absolute && e.alpha != null) {
-    state.heading = (360 - e.alpha) % 360;         // spec: alpha CCW from north
+    state.heading = (360 - e.alpha) % 360;
   }
   updateCompass();
-}
-
-function toRad(d) { return (d * Math.PI) / 180; }
-
-function bearingTo(from, to) {
-  const φ1 = toRad(from.lat); const φ2 = toRad(to.lat);
-  const Δλ = toRad(to.lon - from.lon);
-  const y = Math.sin(Δλ) * Math.cos(φ2);
-  const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-}
-
-function distanceM(from, to) {
-  const R = 6371000;
-  const φ1 = toRad(from.lat); const φ2 = toRad(to.lat);
-  const Δφ = toRad(to.lat - from.lat); const Δλ = toRad(to.lon - from.lon);
-  const a = Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(a));
 }
 
 function updateCompass() {
   const t = state.compassTarget;
   if (!t) return;
-  if (!state.lastPosition) {
+  const here = herePos();
+  if (!here) {
     $('compass-distance').textContent = '— m';
     $('compass-sub').textContent = 'Waiting for GPS…';
     return;
   }
-  const here = {
-    lat: state.lastPosition.coords.latitude,
-    lon: state.lastPosition.coords.longitude,
-  };
   const brg = bearingTo(here, t);
   const dist = distanceM(here, t);
   const heading = state.heading ?? 0;
 
-  $('compass-arrow').style.transform = `rotate(${brg - heading - 90}deg)`;
-  document.querySelector('#compass-dial').style.transform = `rotate(${-heading}deg)`;
-  $('compass-distance').textContent =
-    dist >= 1000 ? `${(dist / 1000).toFixed(2)} km` : `${Math.round(dist)} m`;
+  $('compass-arrow').style.transform = `rotate(${brg - heading}deg)`;
+  $('compass-dial').style.transform = `rotate(${-heading}deg)`;
+  $('compass-distance').textContent = fmtDist(dist);
   $('compass-sub').textContent =
     `Bearing ${Math.round(brg)}° · GPS ±${Math.round(state.lastPosition.coords.accuracy)} m` +
     (state.heading == null ? ' · no compass, arrow relative to north' : '');
@@ -447,24 +905,14 @@ async function refreshSaved() {
   const caches = (await DB.allCaches()) || [];
   const list = $('saved-list');
   $('saved-empty').classList.toggle('hidden', caches.length > 0);
-  const here = state.lastPosition
-    ? { lat: state.lastPosition.coords.latitude, lon: state.lastPosition.coords.longitude }
-    : null;
-  caches.sort((a, b) => (here ? distanceM(here, a) - distanceM(here, b) : a.name.localeCompare(b.name)));
-  list.innerHTML = caches.map((c) => `
-    <li data-wp="${esc(c.wp)}">
-      <div>
-        <div class="l-name">${esc(c.name)}</div>
-        <div class="l-sub">${esc(c.wp)} · ${esc(c.type || '')} · D${c.difficulty}/T${c.terrain}</div>
-      </div>
-      <div class="l-sub">${here && c.lat != null ? fmtDist(distanceM(here, c)) : ''}</div>
-    </li>`).join('');
-  list.querySelectorAll('li').forEach((li) => {
-    li.onclick = () => openDetail(li.dataset.wp);
-  });
+  const here = herePos();
+  const withDist = caches.map((c) => ({
+    c, dist: here && c.lat != null ? distanceM(here, c) : null,
+  }));
+  withDist.sort((a, b) => (a.dist ?? 1e12) - (b.dist ?? 1e12) || a.c.name.localeCompare(b.c.name));
+  list.innerHTML = withDist.map((r) => listRowHTML(r.c, r.dist)).join('');
+  list.querySelectorAll('li').forEach((li) => { li.onclick = () => openDetail(li.dataset.wp); });
 }
-
-function fmtDist(m) { return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`; }
 
 /* ---------------- settings / status ---------------- */
 
@@ -482,6 +930,57 @@ async function refreshStatus() {
   }
 }
 
+/* ---------------- filter sheet ---------------- */
+
+function buildFilterUI() {
+  const holder = $('filter-types');
+  holder.innerHTML = FILTER_CHIP_TYPES.map((t) => {
+    const info = typeInfo(t);
+    return `<button data-type="${t}">
+      <span class="tdot" style="background:${info.color}"></span>${info.label}</button>`;
+  }).join('');
+  holder.querySelectorAll('button').forEach((b) => {
+    b.onclick = () => {
+      const t = b.dataset.type;
+      const i = state.filters.types.indexOf(t);
+      if (i >= 0) state.filters.types.splice(i, 1);
+      else state.filters.types.push(t);
+      syncFilterUI();
+    };
+  });
+
+  $('f-only-tradi').onclick = () => { state.filters.types = ['traditional']; syncFilterUI(); };
+  $('f-all').onclick = () => {
+    state.filters = { ...DEFAULT_FILTERS, types: [...FILTER_CHIP_TYPES], hideDisabled: false };
+    syncFilterUI();
+  };
+  $('f-hide-found').onchange = (e) => { state.filters.hideFound = e.target.checked; };
+  $('f-hide-disabled').onchange = (e) => { state.filters.hideDisabled = e.target.checked; };
+  $('f-maxd').oninput = (e) => { state.filters.maxD = Number(e.target.value); $('f-maxd-val').textContent = e.target.value; };
+  $('f-maxt').oninput = (e) => { state.filters.maxT = Number(e.target.value); $('f-maxt-val').textContent = e.target.value; };
+
+  $('btn-filter').onclick = () => { syncFilterUI(); $('filter').classList.remove('hidden'); };
+  const close = () => {
+    saveFilters();
+    applyFilters();
+    refreshChipLabel();
+    $('filter').classList.add('hidden');
+  };
+  $('filter-done').onclick = close;
+  $('filter-backdrop').onclick = close;
+}
+
+function syncFilterUI() {
+  document.querySelectorAll('#filter-types button').forEach((b) =>
+    b.classList.toggle('sel', state.filters.types.includes(b.dataset.type)));
+  $('f-hide-found').checked = state.filters.hideFound;
+  $('f-hide-disabled').checked = state.filters.hideDisabled;
+  $('f-maxd').value = state.filters.maxD; $('f-maxd-val').textContent = state.filters.maxD;
+  $('f-maxt').value = state.filters.maxT; $('f-maxt-val').textContent = state.filters.maxT;
+}
+
+function refreshChipLabel() { updateFilterBadge(); }
+
 /* ---------------- boot ---------------- */
 
 function initTabs() {
@@ -493,7 +992,9 @@ function initTabs() {
       $(btn.dataset.tab).classList.add('active');
       if (btn.dataset.tab === 'tab-saved') refreshSaved();
       if (btn.dataset.tab === 'tab-settings') { refreshStatus(); refreshPendingInfo(); }
-      if (btn.dataset.tab === 'tab-map') setTimeout(() => state.map.invalidateSize(), 60);
+      if (btn.dataset.tab === 'tab-map' && state.view === 'map') {
+        setTimeout(() => state.map.invalidateSize(), 60);
+      }
     };
   });
 }
@@ -501,21 +1002,29 @@ function initTabs() {
 async function boot() {
   try {
     state.config = await api('/api/config');
-  } catch { /* offline start: map with OSM fallback still works from tile cache */ }
+  } catch { /* offline start */ }
 
   initMap();
   initTabs();
+  buildFilterUI();
+  updateFilterBadge();
+
+  document.querySelectorAll('#seg-view button').forEach((b) => {
+    b.onclick = () => setView(b.dataset.view);
+  });
 
   $('btn-locate').onclick = () => {
     startGeolocation();
     setFollow(true);
-    if (state.lastPosition) {
-      state.map.panTo([state.lastPosition.coords.latitude, state.lastPosition.coords.longitude]);
-    }
+    const here = herePos();
+    if (here) state.map.panTo([here.lat, here.lon]);
   };
+  $('btn-radar').onclick = toggleRadar;
+  $('btn-savearea').onclick = saveArea;
   $('sheet-backdrop').onclick = closeSheet;
   $('sheet-close').onclick = closeSheet;
   $('compass-close').onclick = closeCompass;
+
   $('mapset').value = state.mapset;
   $('mapset').onchange = (e) => {
     state.mapset = e.target.value;
@@ -523,8 +1032,14 @@ async function boot() {
     state.map.removeLayer(state.tileLayer);
     state.tileLayer = tileLayerFor(state.mapset, state.config.mapyApiKey).addTo(state.map);
   };
+  $('radar-radius').value = String(state.radar.radius);
+  $('radar-radius').onchange = (e) => {
+    state.radar.radius = Number(e.target.value);
+    localStorage.setItem('radarRadius', e.target.value);
+  };
+  $('btn-test-sound').onclick = () => { initAudio(); radarBeep(); };
   $('btn-flush').onclick = flushPending;
-  $('btn-clear-tiles').onclick = async () => {
+  $('btn-clear-tiles').onclick = () => {
     if (navigator.serviceWorker.controller) {
       navigator.serviceWorker.controller.postMessage({ type: 'clear-tiles' });
       showBanner('Tile cache cleared', 2000);
