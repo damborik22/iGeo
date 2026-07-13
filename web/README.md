@@ -35,6 +35,25 @@ a Pi/VPS later — nothing else changes).
 
 ## 1a. PC setup (Windows / macOS / Linux)
 
+### Easiest on Windows: the prebuilt exe
+
+Every push touching `web/` makes GitHub Actions build a standalone
+`cgeo-web.exe` (Python bundled inside, nothing to install):
+
+1. Repo → **Actions** → newest "Build Windows exe" run → download the
+   `cgeo-web-windows` artifact and unzip it into a folder of your choice.
+2. Double-click `cgeo-web.exe`. First run creates a `.env` file next to the
+   exe and opens it — fill in your gc.com credentials + Mapy key, save.
+   (Windows SmartScreen will warn about an unknown app: More info → Run anyway.
+   It is unsigned because it is your own build from your own repo.)
+3. Double-click again — the server runs at `http://localhost:8747` with logs
+   in the console window. Close the window to stop it.
+4. Continue with section 2 (Tailscale) to reach it from the iPhone.
+
+Cookies and data are stored in a `data/` folder next to the exe.
+
+### From source
+
 ```powershell
 # Windows (PowerShell). Install Python from python.org first (check "Add to PATH").
 git clone https://github.com/damborik22/iOS_geo.git

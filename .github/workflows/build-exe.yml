@@ -1,0 +1,67 @@
+name: Build Windows exe
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "web/**"
+      - ".github/workflows/build-exe.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: Build cgeo-web.exe
+        run: >
+          pyinstaller --noconfirm --onefile --name cgeo-web
+          --add-data "static;static"
+          --hidden-import uvicorn.logging
+          --hidden-import uvicorn.loops
+          --hidden-import uvicorn.loops.auto
+          --hidden-import uvicorn.protocols
+          --hidden-import uvicorn.protocols.http
+          --hidden-import uvicorn.protocols.http.auto
+          --hidden-import uvicorn.protocols.websockets
+          --hidden-import uvicorn.protocols.websockets.auto
+          --hidden-import uvicorn.lifespan
+          --hidden-import uvicorn.lifespan.on
+          run_server.py
+
+      - name: Smoke test the exe
+        shell: pwsh
+        run: |
+          # First run creates .env and exits
+          echo "" | .\dist\cgeo-web.exe
+          if (-not (Test-Path .\dist\.env)) { throw ".env was not created" }
+          (Get-Content .\dist\.env) -replace 'GC_FAKE=0', 'GC_FAKE=1' | Set-Content .\dist\.env
+          # Second run serves the app
+          $proc = Start-Process -FilePath .\dist\cgeo-web.exe -WorkingDirectory .\dist -PassThru
+          Start-Sleep -Seconds 8
+          try {
+            $config = Invoke-RestMethod http://127.0.0.1:8747/api/config
+            if (-not $config.fake) { throw "expected fake mode" }
+            $caches = Invoke-RestMethod "http://127.0.0.1:8747/api/caches?ne_lat=50.09&ne_lon=14.45&sw_lat=50.07&sw_lon=14.43"
+            Write-Host "OK: $($caches.caches.Count) fake caches served"
+            $index = Invoke-WebRequest http://127.0.0.1:8747/ -UseBasicParsing
+            if ($index.StatusCode -ne 200) { throw "index not served" }
+          } finally {
+            Stop-Process -Id $proc.Id -Force
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cgeo-web-windows
+          path: web/dist/cgeo-web.exe
+          if-no-files-found: error
