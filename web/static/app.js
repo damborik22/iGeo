@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.0.3';
+const APP_VERSION = '0.0.4';
 
 const TYPES = {
   traditional: { color: '#3d9948', glyph: 'T', label: 'Traditional' },
@@ -223,7 +223,8 @@ function calloutHTML(c) {
   const here = herePos();
   const dist = here && c.lat != null ? fmtDist(distanceM(here, c)) : null;
   return `
-    <div class="callout-card" data-wp="${esc(c.wp)}">
+    <div class="callout-card" data-wp="${esc(c.wp)}"
+         onclick="state.map.closePopup(); openDetail(this.dataset.wp)">
       <div class="callout-head">
         <div class="co-name">${esc(c.name)}</div>
         <div class="co-type-badge" style="background:${t.color}">${c.found ? '☺' : t.glyph}</div>
@@ -275,15 +276,10 @@ function initMap() {
   });
   state.map.on('dragstart', () => setFollow(false));
   installDoubleTapZoom();
-  // Delegated: survives setPopupContent re-renders while the popup is open,
-  // and makes every pixel of the callout card open the detail.
-  document.addEventListener('click', (e) => {
-    const card = e.target.closest('.callout-card');
-    if (card && card.dataset.wp) {
-      state.map.closePopup();
-      openDetail(card.dataset.wp);
-    }
-  });
+  // Card tap opens the detail via an inline onclick baked into calloutHTML:
+  // it survives setPopupContent re-renders, and unlike document-level click
+  // delegation it also works on iOS Safari, which does not dispatch bubbling
+  // clicks for plain non-interactive elements.
   scheduleSearch();
 }
 

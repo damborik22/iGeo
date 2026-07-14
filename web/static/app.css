@@ -187,9 +187,12 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
 }
 .leaflet-popup.callout .leaflet-popup-content { margin: 0; min-width: 250px; }
 .leaflet-popup.callout .leaflet-popup-tip { background: var(--surface); }
-.callout-card { padding: 12px 14px; }
+.callout-card { padding: 12px 14px; cursor: pointer; overflow: hidden; }
 .callout-head { display: flex; align-items: flex-start; gap: 8px; }
-.callout-head .co-name { font-size: 16px; font-weight: 700; flex: 1; line-height: 1.25; }
+.callout-head .co-name {
+  font-size: 16px; font-weight: 700; flex: 1; line-height: 1.25;
+  overflow-wrap: anywhere;
+}
 .co-type-badge {
   flex: none; width: 34px; height: 34px; border-radius: 9px;
   display: flex; align-items: center; justify-content: center;
