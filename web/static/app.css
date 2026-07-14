@@ -252,7 +252,13 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
 .list .li-main { flex: 1; min-width: 0; }
 .list .l-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .list .l-sub { color: var(--muted); font-size: 12px; margin-top: 2px; display: flex; gap: 8px; align-items: center; }
+.list .li-right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .list .l-dist { color: var(--green); font-weight: 700; font-size: 13px; white-space: nowrap; }
+.list .l-dir {
+  color: var(--muted); font-size: 11px; font-weight: 600;
+  display: flex; align-items: center; gap: 3px; white-space: nowrap;
+}
+.list .l-dir svg { display: block; }
 .empty { text-align: center; color: var(--muted); margin-top: 48px; line-height: 1.5; }
 
 .settings-body { padding: 0 12px 24px; display: flex; flex-direction: column; gap: 10px; }

@@ -577,7 +577,18 @@ function initSearch() {
 
 /* ---------------- live list view ---------------- */
 
-function listRowHTML(c, dist) {
+function cardinal(brg) {
+  return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(brg / 45) % 8];
+}
+
+function dirHTML(brg) {
+  if (brg == null) return '';
+  return `<div class="l-dir">
+    <svg viewBox="0 0 24 24" width="11" height="11" style="transform:rotate(${Math.round(brg)}deg)">
+      <path fill="currentColor" d="M12 3l6 15-6-4-6 4z"/></svg>${cardinal(brg)}</div>`;
+}
+
+function listRowHTML(c, dist, brg) {
   const t = typeInfo(c.type);
   return `
     <li data-wp="${esc(c.wp)}">
@@ -590,7 +601,10 @@ function listRowHTML(c, dist) {
           <span>${esc(c.size || '')}</span>
         </div>
       </div>
-      <div class="l-dist">${dist != null ? fmtDist(dist) : ''}</div>
+      <div class="li-right">
+        <div class="l-dist">${dist != null ? fmtDist(dist) : ''}</div>
+        ${dirHTML(brg)}
+      </div>
     </li>`;
 }
 
@@ -599,12 +613,12 @@ function renderLiveList() {
   const center = here || (() => { const c = state.map.getCenter(); return { lat: c.lat, lon: c.lng }; })();
   const rows = [...state.cacheData.values()]
     .filter(matchesFilter)
-    .map((c) => ({ c, dist: distanceM(center, c) }))
+    .map((c) => ({ c, dist: distanceM(center, c), brg: bearingTo(center, c) }))
     .sort((a, b) => a.dist - b.dist)
     .slice(0, 150);
   $('live-empty').classList.toggle('hidden', rows.length > 0);
   const ul = $('live-list-ul');
-  ul.innerHTML = rows.map((r) => listRowHTML(r.c, r.dist)).join('');
+  ul.innerHTML = rows.map((r) => listRowHTML(r.c, r.dist, r.brg)).join('');
   ul.querySelectorAll('li').forEach((li) => { li.onclick = () => openDetail(li.dataset.wp); });
 }
 
@@ -1241,10 +1255,12 @@ async function refreshSaved() {
   $('saved-empty').classList.toggle('hidden', caches.length > 0);
   const here = herePos();
   const withDist = caches.map((c) => ({
-    c, dist: here && c.lat != null ? distanceM(here, c) : null,
+    c,
+    dist: here && c.lat != null ? distanceM(here, c) : null,
+    brg: here && c.lat != null ? bearingTo(here, c) : null,
   }));
   withDist.sort((a, b) => (a.dist ?? 1e12) - (b.dist ?? 1e12) || a.c.name.localeCompare(b.c.name));
-  list.innerHTML = withDist.map((r) => listRowHTML(r.c, r.dist)).join('');
+  list.innerHTML = withDist.map((r) => listRowHTML(r.c, r.dist, r.brg)).join('');
   list.querySelectorAll('li').forEach((li) => { li.onclick = () => openDetail(li.dataset.wp); });
 }
 
