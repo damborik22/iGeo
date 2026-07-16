@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.0.4';
+const APP_VERSION = '0.0.5';
 
 const TYPES = {
   traditional: { color: '#3d9948', glyph: 'T', label: 'Traditional' },

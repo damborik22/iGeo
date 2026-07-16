@@ -336,6 +336,7 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
   flex: none; width: 52px; border-radius: 12px; display: flex;
   align-items: center; justify-content: center;
 }
+.dactions .btn.round svg { width: 22px; height: 22px; display: block; }
 
 /* grouped rows (Cachly style) */
 .drows { margin: 0 12px 10px; border-radius: 12px; overflow: hidden; }
