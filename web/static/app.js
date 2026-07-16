@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.0.8';
+const APP_VERSION = '0.0.9';
 
 const TYPES = {
   traditional: { color: '#3d9948', glyph: 'T', label: 'Traditional' },
@@ -1218,7 +1218,47 @@ function tileURLsFor(bounds, fromZ, toZ) {
   return urls;
 }
 
-const TILE_PREFETCH_CAP = 600;
+const TILE_PREFETCH_CAP = 1500;
+
+/* Whole-country base map: Czechia at z8-12 is ~2700 tiles (~35 MB) and gives
+   a complete offline overview; street/trail detail comes from per-area saves. */
+const CZ_BOUNDS = { getNorth: () => 51.06, getSouth: () => 48.55, getWest: () => 12.09, getEast: () => 18.87 };
+const baseMap = { running: false, cancel: false };
+
+async function downloadBaseMap() {
+  const btn = $('btn-basemap');
+  if (baseMap.running) { baseMap.cancel = true; return; }
+  if (!state.config.mapyApiKey) {
+    showBanner('Base map needs the Mapy.com API key.', 3500);
+    return;
+  }
+  const urls = [];
+  for (let z = 8; z <= 12; z++) urls.push(...tileURLsFor(CZ_BOUNDS, z, z));
+  baseMap.running = true;
+  baseMap.cancel = false;
+  let done = 0;
+  const workers = Array.from({ length: 4 }, async () => {
+    while (urls.length && !baseMap.cancel) {
+      const url = urls.pop();
+      try { await fetch(url, { mode: 'no-cors' }); } catch { baseMap.cancel = true; break; }
+      done++;
+      if (done % 50 === 0) btn.textContent = `Downloading… ${done} tiles — tap to cancel`;
+    }
+  });
+  await Promise.all(workers);
+  baseMap.running = false;
+  if (!baseMap.cancel) localStorage.setItem('czBaseMap', new Date().toISOString().slice(0, 10));
+  refreshBaseMapButton();
+  showBanner(baseMap.cancel ? `Base map cancelled (${done} tiles kept).`
+    : `Czechia base map stored (${done} tiles).`, 5000);
+}
+
+function refreshBaseMapButton() {
+  const when = localStorage.getItem('czBaseMap');
+  $('btn-basemap').textContent = when
+    ? `Czechia base map: downloaded ${when} — tap to refresh`
+    : 'Download Czechia base map (~60 MB)';
+}
 
 async function prefetchTiles(bounds, pill) {
   const fromZ = Math.max(state.map.getZoom(), 12);
@@ -1524,6 +1564,8 @@ async function boot() {
   };
   $('btn-test-sound').onclick = () => { initAudio(); radarBeep(); };
   $('btn-flush').onclick = flushPending;
+  $('btn-basemap').onclick = downloadBaseMap;
+  refreshBaseMapButton();
   $('btn-clear-tiles').onclick = () => {
     if (navigator.serviceWorker.controller) {
       navigator.serviceWorker.controller.postMessage({ type: 'clear-tiles' });
