@@ -5,8 +5,12 @@ Run (Raspberry Pi):  uvicorn server.main:app --host 127.0.0.1 --port 8747
                      (exposed via `tailscale serve`, see web/README.md)
 """
 
+import hashlib
+import json
 import logging
 import os
+import threading
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -100,9 +104,54 @@ class LogRequest(BaseModel):
     date: Optional[str] = None  # YYYY-MM-DD, defaults to today
 
 
+class _PostedLogStore:
+    """Idempotency guard: identical logs (wp+type+text+date) posted again
+    within the window are acknowledged without re-posting to geocaching.com.
+    Protects against duplicate submissions piling up in the client queue."""
+
+    WINDOW = 30 * 24 * 3600
+
+    def __init__(self, path: Path):
+        self._path = path
+        self._lock = threading.Lock()
+        try:
+            self._seen = json.loads(path.read_text())
+        except (OSError, ValueError):
+            self._seen = {}
+
+    @staticmethod
+    def key(req: LogRequest) -> str:
+        raw = f"{req.wp.upper()}|{req.type}|{req.text.strip()}|{req.date or ''}"
+        return hashlib.sha256(raw.encode()).hexdigest()
+
+    def seen(self, key: str) -> bool:
+        now = time.time()
+        with self._lock:
+            self._seen = {k: t for k, t in self._seen.items() if now - t < self.WINDOW}
+            return key in self._seen
+
+    def record(self, key: str):
+        with self._lock:
+            self._seen[key] = time.time()
+            try:
+                self._path.parent.mkdir(parents=True, exist_ok=True)
+                self._path.write_text(json.dumps(self._seen))
+            except OSError as e:
+                log.warning("Could not persist posted-log store: %s", e)
+
+
+posted_logs = _PostedLogStore(DATA_DIR / "posted_logs.json")
+
+
 @app.post("/api/log")
 def post_log(req: LogRequest):
-    return _run(lambda: bridge.post_log(req.wp, req.type, req.text, req.date))
+    key = posted_logs.key(req)
+    if posted_logs.seen(key):
+        log.info("Duplicate log for %s suppressed (idempotency window)", req.wp)
+        return {"ok": True, "wp": req.wp.upper(), "type": req.type, "deduped": True}
+    result = _run(lambda: bridge.post_log(req.wp, req.type, req.text, req.date))
+    posted_logs.record(key)
+    return result
 
 
 app.mount("/", StaticFiles(directory=WEB_DIR / "static", html=True), name="static")

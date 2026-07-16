@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.0.6';
+const APP_VERSION = '0.0.7';
 
 const TYPES = {
   traditional: { color: '#3d9948', glyph: 'T', label: 'Traditional' },
@@ -1048,8 +1048,12 @@ async function submitLog(wp) {
     if (e.status && e.status < 500 && e.status !== 429) {
       status.textContent = `Rejected: ${e.message}`;
     } else {
-      await DB.queueLog(entry);
-      if (e.status === 429) {
+      const pending = (await DB.pendingLogs()) || [];
+      const dup = pending.some((p) => logKey(p) === logKey(entry));
+      if (!dup) await DB.queueLog(entry);
+      if (dup) {
+        status.textContent = 'This log is already queued – it will upload automatically.';
+      } else if (e.status === 429) {
         status.textContent = 'geocaching.com is busy – log queued, will upload automatically.';
       } else if (e.status >= 500) {
         status.textContent = `Posting failed on the server – log queued for retry. (${e.message})`;
@@ -1155,12 +1159,21 @@ async function saveArea() {
 
 /* ---------------- pending log queue ---------------- */
 
+function logKey(e) { return `${e.wp}|${e.type}|${(e.text || '').trim()}|${e.date || ''}`; }
+
 async function flushPending() {
   if (state.flushing) return;
   state.flushing = true;
   try {
     const pending = await DB.pendingLogs();
+    const seen = new Set();
     for (const entry of pending || []) {
+      const key = logKey(entry);
+      if (seen.has(key)) {           // identical duplicate in the queue
+        await DB.deletePending(entry.id);
+        continue;
+      }
+      seen.add(key);
       try {
         await api('/api/log', {
           method: 'POST',
@@ -1181,11 +1194,28 @@ async function flushPending() {
   }
 }
 
+const LOG_LABELS = { found_it: 'Found it', didnt_find_it: 'DNF', note: 'Note' };
+
 async function refreshPendingInfo() {
   const pending = (await DB.pendingLogs()) || [];
   $('pending-info').textContent = pending.length
-    ? `${pending.length} pending log(s) waiting for connection.`
+    ? `${pending.length} pending log(s):`
     : 'No pending logs.';
+  const ul = $('pending-list');
+  ul.innerHTML = pending.map((p) => `
+    <li>
+      <div class="pl-main">
+        <b>${esc(p.wp)}</b> · ${esc(LOG_LABELS[p.type] || p.type)} · ${esc(p.date || '')}
+        <div class="pl-text">${esc((p.text || '').slice(0, 60))}</div>
+      </div>
+      <button class="pl-del" data-id="${p.id}" title="Delete">✕</button>
+    </li>`).join('');
+  ul.querySelectorAll('.pl-del').forEach((btn) => {
+    btn.onclick = async () => {
+      await DB.deletePending(Number(btn.dataset.id));
+      refreshPendingInfo();
+    };
+  });
 }
 
 /* ---------------- compass ---------------- */
