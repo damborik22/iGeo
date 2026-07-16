@@ -10,7 +10,9 @@ import json
 import logging
 import os
 import pickle
+import re
 import threading
+import time
 
 import pycaching
 from pycaching import errors
@@ -22,6 +24,10 @@ from pycaching.log import Type as LogType
 log = logging.getLogger("gcbridge")
 
 GC_BASE = "https://www.geocaching.com"
+
+# The user's find count sits in the header JSON embedded in every logged-in
+# gc.com page (same pattern c:geo greps, GCConstants.PATTERN_FINDCOUNT).
+FIND_COUNT_RE = re.compile(r'"findCount":\s*([0-9]+)')
 
 # Log types the UI is allowed to post. Everything else (reviewer/owner actions)
 # is intentionally unreachable from this app.
@@ -252,6 +258,8 @@ class GCBridge:
         self._cookie_path = cookie_path
         self._lock = threading.Lock()
         self._gc = None
+        self._find_count = None
+        self._find_count_ts = 0.0
 
     # -- session handling ---------------------------------------------------
 
@@ -316,10 +324,29 @@ class GCBridge:
 
     # -- API ----------------------------------------------------------------
 
+    def _get_find_count(self, gc):
+        if time.time() - self._find_count_ts < 600 and self._find_count is not None:
+            return self._find_count
+        try:
+            res = gc._session.get(f"{GC_BASE}/account/dashboard", timeout=30)
+            m = FIND_COUNT_RE.search(res.text)
+            if m:
+                self._find_count = int(m.group(1))
+                self._find_count_ts = time.time()
+        except Exception as e:  # noqa: BLE001 - find count is best-effort
+            log.warning("Could not fetch find count: %s", e)
+        return self._find_count
+
     def status(self):
         try:
-            username = self._call(lambda gc: gc._logged_username or self._username)
-            return {"loggedIn": True, "username": username, "fake": False}
+            def run(gc):
+                return {
+                    "loggedIn": True,
+                    "username": gc._logged_username or self._username,
+                    "findCount": self._get_find_count(gc),
+                    "fake": False,
+                }
+            return self._call(run)
         except GCError as e:
             return {"loggedIn": False, "username": self._username, "fake": False, "error": e.message}
 

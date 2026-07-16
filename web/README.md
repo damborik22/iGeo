@@ -23,7 +23,10 @@ log submission with an offline queue, compass navigation, one-tap
 handoff to turn-by-turn navigation in the Mapy.cz app, radar mode (proximity
 chime + banner while the app is open; the screen is kept awake), "save
 offline" per cache plus bulk save of everything in view (capped at 50 per
-run), and visited map tiles cached for offline use.
+run) which also downloads the area's map tiles (zoom up to 16, max 600
+tiles/run) for offline use, a live-loading pause switch (explore distant
+areas without burning the gc.com rate limit), the user's find count in
+Settings, and instant offline startup from the last known configuration.
 
 The server runs on **any computer with Python 3.9+** — a Raspberry Pi, a
 Windows/Mac/Linux PC, a NAS, or a small cloud VM. Sections 1a/1b show the two

@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.0.7';
+const APP_VERSION = '0.0.8';
 
 const TYPES = {
   traditional: { color: '#3d9948', glyph: 'T', label: 'Traditional' },
@@ -56,6 +56,7 @@ const state = {
   tileLayer: null,
   mapset: localStorage.getItem('mapset') || 'outdoor',
   view: 'map',
+  live: localStorage.getItem('liveLoad') !== '0',
   markers: new Map(),      // wp -> L.Marker
   cacheData: new Map(),    // wp -> summary dict (drives filters/list/radar)
   filters: loadFilters(),
@@ -99,8 +100,17 @@ function loadFilters() {
 }
 function saveFilters() { localStorage.setItem('filters', JSON.stringify(state.filters)); }
 
-async function api(path, opts) {
-  const res = await fetch(path, opts);
+async function api(path, opts, timeoutMs = 20000) {
+  // Abort instead of hanging: offline with the VPN toggled on, fetches can
+  // otherwise stall for minutes and make the app look dead in the field.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  let res;
+  try {
+    res = await fetch(path, { ...opts, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
   let body = null;
   try { body = await res.json(); } catch { /* non-JSON */ }
   if (!res.ok) {
@@ -319,10 +329,36 @@ function showBanner(text, ms) {
 
 function scheduleSearch() {
   clearTimeout(state.searchTimer);
+  if (!state.live) return;
   state.searchTimer = setTimeout(runSearch, 800);
 }
 
+const LIVE_ICONS = {
+  on: '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 9a3 3 0 1 0 3 3 3 3 0 0 0-3-3zm-5.7 8.7a8 8 0 0 1 0-11.4L4.9 4.9a10 10 0 0 0 0 14.2zm11.4 0 1.4 1.4a10 10 0 0 0 0-14.2l-1.4 1.4a8 8 0 0 1 0 11.4zM8.5 15.5a5 5 0 0 1 0-7L7.1 7.1a7 7 0 0 0 0 9.8zm7 0 1.4 1.4a7 7 0 0 0 0-9.8l-1.4 1.4a5 5 0 0 1 0 7z"/></svg>',
+  off: '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 9a3 3 0 1 0 3 3 3 3 0 0 0-3-3zm-5.7 8.7a8 8 0 0 1 0-11.4L4.9 4.9a10 10 0 0 0 0 14.2zm11.4 0 1.4 1.4a10 10 0 0 0 0-14.2l-1.4 1.4a8 8 0 0 1 0 11.4z"/><path stroke="currentColor" stroke-width="2" d="M4 20 20 4"/></svg>',
+};
+
+function setLive(on, quiet) {
+  state.live = on;
+  localStorage.setItem('liveLoad', on ? '1' : '0');
+  const btn = $('btn-live');
+  btn.innerHTML = on ? LIVE_ICONS.on : LIVE_ICONS.off;
+  btn.classList.toggle('active', on);
+  if (!quiet) {
+    showBanner(on
+      ? 'Live loading ON – caches load as you pan.'
+      : 'Live loading PAUSED – pan freely, no requests to geocaching.com.', 3000);
+  }
+  if (on) {
+    state.lastBboxKey = '';
+    scheduleSearch();
+  } else {
+    clearTimeout(state.searchTimer);
+  }
+}
+
 async function runSearch() {
+  if (!state.live) return;
   if (state.map.getZoom() < 12) {
     showBanner('Zoom in to load caches', 2500);
     return;
@@ -1094,13 +1130,6 @@ async function saveArea() {
   const skippedCap = Math.max(0, todo.length - CAP);
   const queue = todo.slice(0, CAP);
 
-  if (!queue.length) {
-    showBanner(candidates.length
-      ? 'Everything in view is already saved.'
-      : 'No caches in view match your filter.', 3000);
-    return;
-  }
-
   bulk.running = true;
   bulk.cancel = false;
   const pill = $('search-spinner');
@@ -1146,15 +1175,66 @@ async function saveArea() {
     await new Promise((r) => setTimeout(r, 400)); // stay human-paced
   }
 
+  // offline map tiles for this area (current zoom .. 16)
+  let tiles = 0;
+  if (!bulk.cancel) tiles = await prefetchTiles(b, pill);
+
   bulk.running = false;
   pill.onclick = null;
   pill.innerHTML = '<span class="pulse"></span>Searching…';
   pill.classList.add('hidden');
   let msg = bulk.cancel ? `Cancelled — ${done} saved.` : `Saved ${done} caches for offline.`;
+  if (tiles) msg += ` ${tiles} map tiles stored.`;
   if (failed) msg += ` ${failed} failed.`;
   if (skippedCap) msg += ` ${skippedCap} skipped (max ${CAP} per run).`;
-  showBanner(msg, 5000);
+  showBanner(msg, 6000);
   refreshSaved();
+}
+
+/* ---------------- offline map tiles ---------------- */
+
+function tileXY(lat, lng, z) {
+  const n = 2 ** z;
+  return {
+    x: Math.floor(((lng + 180) / 360) * n),
+    y: Math.floor(((1 - Math.log(Math.tan((lat * Math.PI) / 180)
+      + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) * n),
+  };
+}
+
+function tileURLsFor(bounds, fromZ, toZ) {
+  const key = state.config.mapyApiKey;
+  if (!key) return [];
+  const urls = [];
+  for (let z = fromZ; z <= toZ; z++) {
+    const a = tileXY(bounds.getNorth(), bounds.getWest(), z);
+    const b = tileXY(bounds.getSouth(), bounds.getEast(), z);
+    for (let x = a.x; x <= b.x; x++) {
+      for (let y = a.y; y <= b.y; y++) {
+        urls.push(`https://api.mapy.com/v1/maptiles/${state.mapset}/256/${z}/${x}/${y}?apikey=${key}`);
+      }
+    }
+  }
+  return urls;
+}
+
+const TILE_PREFETCH_CAP = 600;
+
+async function prefetchTiles(bounds, pill) {
+  const fromZ = Math.max(state.map.getZoom(), 12);
+  const urls = tileURLsFor(bounds, fromZ, 16).slice(0, TILE_PREFETCH_CAP);
+  let done = 0;
+  for (const url of urls) {
+    if (bulk.cancel) break;
+    try {
+      await fetch(url, { mode: 'no-cors' });   // service worker stores it in the tile cache
+    } catch { /* offline mid-way - stop quietly */ break; }
+    done++;
+    if (done % 20 === 0) {
+      pill.innerHTML = `<span class="pulse"></span>Map tiles ${done}/${urls.length} — tap to cancel`;
+    }
+  }
+  return done;
 }
 
 /* ---------------- pending log queue ---------------- */
@@ -1301,10 +1381,11 @@ async function refreshStatus() {
   let html;
   try {
     const s = await api('/api/status');
+    const finds = s.findCount != null ? ` · <b>☺ ${s.findCount}</b> finds` : '';
     html = s.fake
-      ? '<b>FAKE MODE</b> – server is generating demo data (GC_FAKE=1).'
+      ? `<b>FAKE MODE</b> – server is generating demo data (GC_FAKE=1).${finds}`
       : (s.loggedIn
-        ? `Signed in to geocaching.com as <b>${esc(s.username)}</b>.`
+        ? `Signed in to geocaching.com as <b>${esc(s.username)}</b>${finds}.`
         : `<span class="error-text">Not signed in: ${esc(s.error || 'unknown error')}</span>`);
   } catch (e) {
     html = `<span class="error-text">Server unreachable: ${esc(e.message)}</span>`;
@@ -1396,8 +1477,14 @@ function initTabs() {
 
 async function boot() {
   try {
-    state.config = await api('/api/config');
-  } catch { /* offline start */ }
+    state.config = await api('/api/config', {}, 5000);
+    localStorage.setItem('config', JSON.stringify(state.config));
+  } catch {
+    // offline start: reuse the last known config so Mapy tiles (cached by
+    // the service worker) and the rest of the app work without the server
+    try { state.config = JSON.parse(localStorage.getItem('config')) || state.config; }
+    catch { /* keep defaults */ }
+  }
 
   initMap();
   initTabs();
@@ -1417,6 +1504,8 @@ async function boot() {
   };
   $('btn-radar').onclick = toggleRadar;
   $('btn-savearea').onclick = saveArea;
+  setLive(state.live, true);
+  $('btn-live').onclick = () => setLive(!state.live);
   $('sheet-backdrop').onclick = closeSheet;
   $('sheet-close').onclick = closeSheet;
   $('compass-close').onclick = closeCompass;

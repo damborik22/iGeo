@@ -61,7 +61,7 @@ class FakeBridge:
         self._log_path = log_path
 
     def status(self):
-        return {"loggedIn": True, "username": "fake-user", "fake": True}
+        return {"loggedIn": True, "username": "fake-user", "findCount": 617, "fake": True}
 
     def search(self, ne_lat, ne_lon, sw_lat, sw_lon, limit=200):
         caches = []
