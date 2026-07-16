@@ -6,6 +6,7 @@ shared across threads concurrently.
 """
 
 import datetime
+import json
 import logging
 import os
 import pickle
@@ -19,6 +20,8 @@ from pycaching.cache import Type as CacheType
 from pycaching.log import Type as LogType
 
 log = logging.getLogger("gcbridge")
+
+GC_BASE = "https://www.geocaching.com"
 
 # Log types the UI is allowed to post. Everything else (reviewer/owner actions)
 # is intentionally unreachable from this app.
@@ -123,6 +126,85 @@ def _log_dict(log):
         "date": str(visited) if visited else None,
         "text": getattr(log, "text", None),
     }
+
+
+def _find_key(node, key):
+    """Depth-first search for a key anywhere in a nested JSON structure."""
+    if isinstance(node, dict):
+        if key in node:
+            return node[key]
+        for v in node.values():
+            found = _find_key(v, key)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for v in node:
+            found = _find_key(v, key)
+            if found is not None:
+                return found
+    return None
+
+
+def _post_log_api(gc, wp, log_type, text, date):
+    """Post a log via gc.com's tRPC endpoint (what the website and current
+    c:geo use): GET /api/auth/csrf for a token, then POST a batch-wrapped
+    JSON body to web.logs.createGeocacheLog with a CSRF-Token header."""
+    session = gc._session
+    csrf_res = session.get(
+        f"{GC_BASE}/api/auth/csrf",
+        headers={"Accept": "application/json", "Referer": f"{GC_BASE}/live/geocache/{wp}/log"},
+        timeout=30,
+    )
+    if csrf_res.status_code == 429:
+        raise errors.TooManyRequestsError(
+            csrf_res.url, rate_limit_reset=int(csrf_res.headers.get("x-rate-limit-reset", "0")))
+    csrf_res.raise_for_status()
+    token = (csrf_res.json() or {}).get("csrfToken")
+    if not token:
+        raise GCError(502, "log_failed", "Could not obtain a CSRF token from geocaching.com")
+
+    body = {
+        "0": {
+            "referenceCode": wp,
+            "body": {
+                "images": [],
+                "logDate": f"{date.isoformat()}T12:00:00",
+                "logText": text,
+                "logType": int(log_type.value),
+                "trackables": [],
+                "geocacheReferenceCode": "",
+                "usedFavoritePoint": False,
+            },
+        }
+    }
+    res = session.post(
+        f"{GC_BASE}/api/live/v1/trpc/web.logs.createGeocacheLog",
+        params={"batch": "1"},
+        data=json.dumps(body),
+        headers={
+            "CSRF-Token": token,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Origin": GC_BASE,
+            "Referer": f"{GC_BASE}/live/geocache/{wp}/log",
+        },
+        timeout=30,
+    )
+    if res.status_code == 429:
+        raise errors.TooManyRequestsError(
+            res.url, rate_limit_reset=int(res.headers.get("x-rate-limit-reset", "0")))
+    if res.status_code >= 400:
+        raise GCError(502, "log_failed",
+                      f"geocaching.com rejected the log (HTTP {res.status_code}): {res.text[:200]}")
+    try:
+        payload = res.json()
+    except ValueError as e:
+        raise GCError(502, "log_failed", "Unexpected non-JSON response when posting log") from e
+    ref = _find_key(payload, "logReferenceCode")
+    if not ref:
+        raise GCError(502, "log_failed",
+                      f"No logReferenceCode in response: {json.dumps(payload)[:200]}")
+    return {"ok": True, "wp": wp, "log": ref, "via": "api"}
 
 
 def _record_summary(record):
@@ -323,14 +405,29 @@ class GCBridge:
             date = datetime.date.today()
 
         def run(gc):
+            # Primary: the modern JSON endpoint the gc.com website itself uses
+            # (ported from c:geo's GCLogAPI). pycaching's legacy HTML-form
+            # posting is the fallback in case the tRPC API changes.
+            api_error = None
+            try:
+                return _post_log_api(gc, wp.upper(), ALLOWED_LOG_TYPES[log_type], text, date)
+            except errors.TooManyRequestsError as e:
+                raise _rate_limit_error(e) from e
+            except GCError as e:
+                api_error = e.message
+            except Exception as e:  # noqa: BLE001 - anything else falls back too
+                api_error = str(e)
+            log.warning("tRPC log post failed (%s); trying pycaching fallback", api_error)
             try:
                 gc.post_log(wp.upper(), text, type=ALLOWED_LOG_TYPES[log_type], date=date)
             except errors.PMOnlyException as e:
                 raise GCError(403, "premium_only", f"{wp} is premium-only") from e
             except errors.TooManyRequestsError as e:
                 raise _rate_limit_error(e) from e
-            except (errors.LoadError, errors.ValueError) as e:
-                raise GCError(502, "log_failed", f"Posting log failed: {e}") from e
-            return {"ok": True, "wp": wp.upper(), "type": log_type, "date": str(date)}
+            except Exception as e:
+                raise GCError(
+                    502, "log_failed",
+                    f"Posting log failed. API: {api_error} / form fallback: {e}") from e
+            return {"ok": True, "wp": wp.upper(), "type": log_type, "date": str(date), "via": "form"}
 
         return self._call(run)

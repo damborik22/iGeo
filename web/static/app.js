@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.0.5';
+const APP_VERSION = '0.0.6';
 
 const TYPES = {
   traditional: { color: '#3d9948', glyph: 'T', label: 'Traditional' },
@@ -1049,9 +1049,13 @@ async function submitLog(wp) {
       status.textContent = `Rejected: ${e.message}`;
     } else {
       await DB.queueLog(entry);
-      status.textContent = e.status === 429
-        ? 'geocaching.com is busy – log queued, will upload automatically.'
-        : 'No connection – log queued, will retry automatically.';
+      if (e.status === 429) {
+        status.textContent = 'geocaching.com is busy – log queued, will upload automatically.';
+      } else if (e.status >= 500) {
+        status.textContent = `Posting failed on the server – log queued for retry. (${e.message})`;
+      } else {
+        status.textContent = 'No connection – log queued, will retry automatically.';
+      }
       refreshPendingInfo();
     }
   } finally {
