@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.1';
+const APP_VERSION = '0.1.2';
 
 /* ---------------- i18n ---------------- */
 
@@ -1364,41 +1364,41 @@ async function saveArea() {
   pill.classList.remove('hidden');
   pill.onclick = () => { bulk.cancel = true; };
 
-  let throttleStrikes = 0;
+  // c:geo-style bulk store: human-ish pacing with jitter, and when gc.com
+  // throttles, WAIT (as long as it takes, growing backoff) and continue —
+  // never abort the whole run. Hundreds of caches just take minutes.
+  const waitSecs = async (secs, label) => {
+    for (let s = secs; s > 0 && !bulk.cancel; s--) {
+      pill.innerHTML = `<span class="pulse"></span>${label(s)}`;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  };
+
   for (const c of queue) {
     if (bulk.cancel) break;
-    pill.innerHTML = `<span class="pulse"></span>${T('saving_n', done + 1, queue.length)}`;
-    try {
-      const detail = await api(`/api/cache/${c.wp}`);
-      await DB.saveCache(detail);
-      done++;
-      throttleStrikes = 0;
-    } catch (e) {
-      if (e.status === 429) {
-        throttleStrikes++;
-        if (throttleStrikes >= 3) {
-          showBanner(T('throttle_stop'), 5000);
+    let attempts = 0;
+    for (;;) {
+      if (bulk.cancel) break;
+      pill.innerHTML = `<span class="pulse"></span>${T('saving_n', done + 1, queue.length)}`;
+      try {
+        const detail = await api(`/api/cache/${c.wp}`);
+        await DB.saveCache(detail);
+        done++;
+        break;
+      } catch (e) {
+        if (e.status === 429 && attempts < 5) {
+          attempts++;
+          const floor = window.__bulkFloor || 30;   // lowered only by tests
+          const wait = Math.ceil(Math.max(e.retryAfter || 60, floor) + attempts * (floor / 2));
+          await waitSecs(wait, (s) => T('rate_pause', s, done, queue.length));
+        } else {
+          failed++;
           break;
         }
-        // back off, then retry this same cache once
-        const wait = e.retryAfter || 60;
-        for (let s = wait; s > 0 && !bulk.cancel; s--) {
-          pill.innerHTML = `<span class="pulse"></span>${T('rate_pause', s, done, queue.length)}`;
-          await new Promise((r) => setTimeout(r, 1000));
-        }
-        if (bulk.cancel) break;
-        try {
-          const detail = await api(`/api/cache/${c.wp}`);
-          await DB.saveCache(detail);
-          done++;
-        } catch {
-          failed++;
-        }
-      } else {
-        failed++;
       }
     }
-    await new Promise((r) => setTimeout(r, 400)); // stay human-paced
+    // 1.5-3 s between caches, like a human browsing
+    await new Promise((r) => setTimeout(r, 1500 + Math.floor(Math.random() * 1500)));
   }
 
   // offline map tiles for this area (current zoom .. 16)
