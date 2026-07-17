@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.1.1';
 
 /* ---------------- i18n ---------------- */
 
@@ -1205,11 +1205,19 @@ function logsSummary(logs) {
   return `${info.g} ${esc(logs[0].date || '')}`;
 }
 
+function htmlToText(s) {
+  // safety net for logs cached before the server started cleaning them
+  if (!s || !s.includes('<')) return s || '';
+  const doc = new DOMParser().parseFromString(
+    s.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n'), 'text/html');
+  return (doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function renderLogsInto(body, logs) {
   if (!logs || !logs.length) { body.innerHTML = `<p class="note">${T('no_logs')}</p>`; return; }
   body.innerHTML = logs.map((l) => {
     const info = logInfo(l.type);
-    const txt = esc(l.text || '').replace(/\r?\n/g, '<br>');
+    const txt = esc(htmlToText(l.text)).replace(/\r?\n/g, '<br>');
     const imgs = (l.images || []).map((u) =>
       `<a href="${esc(u)}" target="_blank" rel="noopener"><img class="log-img" src="${esc(u)}" loading="lazy" alt=""></a>`).join('');
     return `<div class="log-entry">

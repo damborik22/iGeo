@@ -124,6 +124,22 @@ def _detail_dict(cache):
     return d
 
 
+def _html_to_text(html):
+    """Log texts arrive as HTML; render them as readable plain text."""
+    if not html or "<" not in html:
+        return html
+    try:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(html, "html.parser")
+        for br in soup.find_all("br"):
+            br.replace_with("\n")
+        for p in soup.find_all("p"):
+            p.append("\n")
+        return re.sub(r"\n{3,}", "\n\n", soup.get_text()).strip()
+    except Exception:
+        return html
+
+
 def _raw_log_dict(ld):
     """Serialize one raw logbook JSON record (incl. attached photos)."""
     log_type = None
@@ -147,7 +163,7 @@ def _raw_log_dict(ld):
         "type": log_type,
         "author": ld.get("UserName"),
         "date": date,
-        "text": ld.get("LogText"),
+        "text": _html_to_text(ld.get("LogText")),
         "images": images,
     }
 
