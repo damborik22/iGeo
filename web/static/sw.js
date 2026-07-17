@@ -1,7 +1,7 @@
 /* Service worker: offline app shell + opportunistic map-tile cache.
  * Bump VERSION whenever any shell file changes.
  */
-const VERSION = 'v14';
+const VERSION = 'v15';
 const SHELL_CACHE = `shell-${VERSION}`;
 const TILE_CACHE = 'tiles';
 const TILE_LIMIT = 12000;
@@ -56,8 +56,9 @@ self.addEventListener('fetch', (e) => {
   // API: network only – the app handles failures (offline copies, log queue)
   if (url.origin === location.origin && url.pathname.startsWith('/api/')) return;
 
-  // map tiles: cache-first so visited areas work offline
-  if (url.hostname === 'api.mapy.com' || url.hostname === 'tile.openstreetmap.org') {
+  // map tiles + log photos: cache-first so visited content works offline
+  if (url.hostname === 'api.mapy.com' || url.hostname === 'tile.openstreetmap.org'
+      || url.hostname === 'img.geocaching.com') {
     e.respondWith((async () => {
       const cache = await caches.open(TILE_CACHE);
       const hit = await cache.match(e.request);

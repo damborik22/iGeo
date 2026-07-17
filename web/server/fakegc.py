@@ -137,6 +137,7 @@ class FakeBridge:
                 "author": r.choice(authors),
                 "date": str(datetime.date(2025, 12, 31) - datetime.timedelta(days=day)),
                 "text": r.choice(texts),
+                "images": ["https://img.geocaching.com/cache/log/large/fake1.jpg"] if i == 0 else [],
             })
         return {"wp": wp.upper(), "logs": logs}
 

@@ -124,13 +124,31 @@ def _detail_dict(cache):
     return d
 
 
-def _log_dict(log):
-    visited = getattr(log, "visited", None)
+def _raw_log_dict(ld):
+    """Serialize one raw logbook JSON record (incl. attached photos)."""
+    log_type = None
+    try:
+        img_filename = (ld.get("LogTypeImage") or "").rsplit(".", 1)[0]
+        log_type = LogType.from_filename(img_filename).name
+    except Exception:
+        pass
+    date = ld.get("Visited")
+    try:
+        from pycaching.util import parse_date
+        date = str(parse_date(date))
+    except Exception:
+        pass
+    images = []
+    for im in ld.get("Images") or []:
+        fn = im.get("FileName") if isinstance(im, dict) else None
+        if fn:
+            images.append(f"https://img.geocaching.com/cache/log/large/{fn}")
     return {
-        "type": _enum_name(getattr(log, "type", None)),
-        "author": getattr(log, "author", None),
-        "date": str(visited) if visited else None,
-        "text": getattr(log, "text", None),
+        "type": log_type,
+        "author": ld.get("UserName"),
+        "date": date,
+        "text": ld.get("LogText"),
+        "images": images,
     }
 
 
@@ -405,9 +423,12 @@ class GCBridge:
         def run(gc):
             try:
                 cache = gc.get_cache(wp.upper())
+                # raw logbook page instead of pycaching's Log objects so the
+                # attached photos (Images) are available too
+                page = cache._logbook_get_page(0, min(limit, 100))
                 logs = []
-                for log in cache.load_logbook(limit=limit):
-                    logs.append(_log_dict(log))
+                for ld in page[:limit]:
+                    logs.append(_raw_log_dict(ld))
                 return {"wp": wp.upper(), "logs": logs}
             except errors.PMOnlyException as e:
                 raise GCError(403, "premium_only", f"{wp} is premium-only") from e

@@ -242,6 +242,11 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
 /* ---- lists ---- */
 .bar { padding: calc(12px + env(safe-area-inset-top)) 16px 8px; }
 .bar h1 { margin: 0; font-size: 24px; }
+.saved-bar { display: flex; align-items: center; justify-content: space-between; }
+.bar-action {
+  border: none; border-radius: 10px; padding: 8px 14px;
+  background: rgba(61,153,72,.14); color: var(--green); font-weight: 700; font-size: 14px;
+}
 .list { list-style: none; margin: 0; padding: 0 12px 24px; }
 .list li {
   background: var(--surface); border-radius: 12px; margin-bottom: 8px;
@@ -279,6 +284,11 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
 }
 .plist .pl-main { flex: 1; min-width: 0; }
 .plist .pl-text { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plist .pl-draft { color: #f9a825; font-weight: 700; font-size: 12px; }
+.plist .pl-edit {
+  flex: none; border: none; border-radius: 8px; padding: 6px 10px;
+  background: rgba(61,153,72,.15); color: var(--green); font-weight: 700; font-size: 13px;
+}
 .plist .pl-del {
   flex: none; width: 30px; height: 30px; border-radius: 50%;
   border: none; background: rgba(229,57,53,.15); color: #e53935; font-size: 13px;
@@ -395,6 +405,8 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
 .log-auth { font-weight: 600; font-size: 14px; }
 .log-date { color: var(--muted); font-size: 12px; margin-left: auto; }
 .log-text { font-size: 14px; line-height: 1.45; overflow-wrap: break-word; }
+.log-imgs { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.log-img { max-height: 110px; max-width: 46%; border-radius: 8px; display: block; }
 
 .log-form { padding: 2px 0; }
 .logtypes { display: flex; gap: 6px; margin-bottom: 8px; }
@@ -483,7 +495,7 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
 }
 #compass-distance { font-size: 46px; font-weight: 800; font-variant-numeric: tabular-nums; }
 #compass-sub { color: var(--muted); margin-top: 6px; text-align: center; font-size: 14px; }
-#compass-mapy { max-width: 320px; }
+#compass-mapy, #compass-quicklog { max-width: 320px; }
 #compass .spacer { flex: 1; }
 
 .leaflet-control-attribution { font-size: 10px; }

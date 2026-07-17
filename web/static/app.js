@@ -7,7 +7,169 @@
 
 'use strict';
 
-const APP_VERSION = '0.0.9';
+const APP_VERSION = '0.1.0';
+
+/* ---------------- i18n ---------------- */
+
+const STR = {
+  en: {
+    seg_map: 'Map', seg_list: 'List', tab_live: 'Live', tab_saved: 'Saved', tab_settings: 'Settings',
+    search_ph: 'GC code, place, or coordinates',
+    filters: 'Filters', cache_types: 'Cache types', list_filters: 'List filters',
+    only_tradi: 'Traditionals only', everything: 'Everything', done: 'Done',
+    hide_found: 'Hide found', hide_disabled: 'Hide disabled',
+    max_d: 'Max difficulty', max_t: 'Max terrain',
+    saved_title: 'Saved', saved_empty: 'Nothing saved yet.<br>Open a cache and tap “Save offline”.',
+    live_empty: 'No caches loaded here yet.<br>Pan the map to search this area.',
+    settings_title: 'Settings', map_style: 'Map style', language: 'Language',
+    radar_dist: 'Radar alert distance', test_sound: 'Test radar sound',
+    no_pending: 'No pending logs.', pending_n: '{0} pending log(s):', retry_pending: 'Retry pending logs',
+    offline_maps: 'Offline maps', clear_tiles: 'Clear cached map tiles',
+    basemap_btn: 'Download Czechia base map (~60 MB)',
+    basemap_done: 'Czechia base map: downloaded {0} — tap to refresh',
+    basemap_needs_key: 'Base map needs the Mapy.com API key.',
+    basemap_progress: 'Downloading… {0} tiles — tap to cancel',
+    basemap_stored: 'Czechia base map stored ({0} tiles).',
+    basemap_cancelled: 'Base map cancelled ({0} tiles kept).',
+    tiles_cleared: 'Tile cache cleared',
+    status_signed: 'Signed in to geocaching.com as <b>{0}</b>{1}.',
+    status_fake: '<b>FAKE MODE</b> – server is generating demo data (GC_FAKE=1).{1}',
+    status_not_signed: 'Not signed in: {0}', server_unreachable: 'Server unreachable: {0}',
+    finds_suffix: ' · <b>☺ {0}</b> finds',
+    difficulty: 'Difficulty', terrain: 'Terrain', size: 'Size',
+    placed_by: 'Placed by', on_date: 'on',
+    log_geocache: 'Log Geocache', found_it: 'Found it', note: 'Note', submit_log: 'Submit log',
+    hint: 'Hint', description: 'Description', recent_logs: 'Recent logs', waypoints: 'Waypoints',
+    save_offline: 'Save offline', remove_offline: 'Remove offline copy',
+    open_gc: 'Open on geocaching.com ↗', offline_copy: 'offline copy',
+    loading: 'Loading…', no_desc: 'No description stored.', compass: 'Compass',
+    navigate: 'Navigate', close: 'Close', mapy_nav: 'Navigate in Mapy.cz',
+    gps_waiting: 'Waiting for GPS…', bearing: 'Bearing {0}°',
+    no_compass_note: ' · no compass, arrow relative to north',
+    compass_denied: 'Compass permission denied – arrow relative to north.',
+    quicklog_btn: 'Found it! (save draft)', quicklog_saved: '✓ Draft saved — finish it in Settings',
+    draft: 'Draft', edit: 'Edit',
+    no_unfound_nearby: 'No unfound caches loaded nearby.',
+    zoom_in: 'Zoom in to load caches', searching: 'Searching…',
+    live_on: 'Live loading ON – caches load as you pan.',
+    live_off: 'Live loading PAUSED – pan freely, no requests to geocaching.com.',
+    radar_on: 'Radar on – alerts within {0} m. Keep the app open.', radar_off: 'Radar off',
+    radar_away: '{0} m away · tap to open',
+    rate_limited_some: 'geocaching.com rate limit – some results missing',
+    search_failed: 'Search failed: {0}',
+    throttling: 'geocaching.com is throttling requests right now.',
+    retrying_in: 'Retrying automatically in <b id="rl-count">{0}</b> s…',
+    saving_n: 'Saving {0}/{1} — tap to cancel',
+    tiles_n: 'Map tiles {0}/{1} — tap to cancel',
+    rate_pause: 'Rate limited — resuming in {0} s ({1}/{2})',
+    throttle_stop: 'geocaching.com keeps throttling — stopping here. Retry later.',
+    saved_n: 'Saved {0} caches for offline.', save_cancelled: 'Cancelled — {0} saved.',
+    tiles_stored: ' {0} map tiles stored.', failed_n: ' {0} failed.', skipped_cap: ' {0} skipped (max {1} per run).',
+    no_logs: 'No logs found.', logs_failed: 'Could not load logs: {0}',
+    write_text_first: 'Write some text first.', log_posted: 'Log posted ✓',
+    log_rejected: 'Rejected: {0}',
+    already_queued: 'This log is already queued – it will upload automatically.',
+    queued_busy: 'geocaching.com is busy – log queued, will upload automatically.',
+    queued_server: 'Posting failed on the server – log queued for retry. ({0})',
+    queued_offline: 'No connection – log queued, will retry automatically.',
+    queued_rejected: 'Queued log for {0} rejected: {1}',
+    nothing_to_export: 'No saved caches to export.', export_gpx: 'Export GPX',
+    update_ready: 'New version ready — tap to update',
+    no_key_osm: 'No MAPY_API_KEY configured – using OpenStreetMap tiles.',
+    place_search_key: 'Place search needs the Mapy.com API key.',
+    place_search_failed: 'Place search failed: {0}', no_places: 'No places found.',
+    could_not_load: 'Could not load {0}: {1}', everything_saved: 'Everything in view is already saved.',
+    no_match_filter: 'No caches in view match your filter.',
+  },
+  cs: {
+    seg_map: 'Mapa', seg_list: 'Seznam', tab_live: 'Živě', tab_saved: 'Uloženo', tab_settings: 'Nastavení',
+    search_ph: 'GC kód, místo nebo souřadnice',
+    filters: 'Filtry', cache_types: 'Typy keší', list_filters: 'Filtry seznamu',
+    only_tradi: 'Pouze tradiční', everything: 'Vše', done: 'Hotovo',
+    hide_found: 'Skrýt nalezené', hide_disabled: 'Skrýt deaktivované',
+    max_d: 'Max. obtížnost', max_t: 'Max. terén',
+    saved_title: 'Uloženo', saved_empty: 'Zatím nic neuloženo.<br>Otevři keš a klepni na „Uložit offline“.',
+    live_empty: 'Tady zatím nejsou načtené žádné keše.<br>Posuň mapu a oblast se prohledá.',
+    settings_title: 'Nastavení', map_style: 'Styl mapy', language: 'Jazyk',
+    radar_dist: 'Vzdálenost radarového upozornění', test_sound: 'Vyzkoušet zvuk radaru',
+    no_pending: 'Žádné čekající logy.', pending_n: 'Čekající logy: {0}', retry_pending: 'Znovu odeslat čekající',
+    offline_maps: 'Offline mapy', clear_tiles: 'Smazat uložené dlaždice',
+    basemap_btn: 'Stáhnout základní mapu ČR (~60 MB)',
+    basemap_done: 'Základní mapa ČR: staženo {0} — klepni pro obnovu',
+    basemap_needs_key: 'Základní mapa vyžaduje Mapy.com API klíč.',
+    basemap_progress: 'Stahuji… {0} dlaždic — klepni pro zrušení',
+    basemap_stored: 'Základní mapa ČR uložena ({0} dlaždic).',
+    basemap_cancelled: 'Stahování zrušeno ({0} dlaždic zůstává).',
+    tiles_cleared: 'Mapové dlaždice smazány',
+    status_signed: 'Přihlášen ke geocaching.com jako <b>{0}</b>{1}.',
+    status_fake: '<b>FAKE REŽIM</b> – server generuje ukázková data (GC_FAKE=1).{1}',
+    status_not_signed: 'Nepřihlášen: {0}', server_unreachable: 'Server nedostupný: {0}',
+    finds_suffix: ' · <b>☺ {0}</b> nálezů',
+    difficulty: 'Obtížnost', terrain: 'Terén', size: 'Velikost',
+    placed_by: 'Založil', on_date: 'dne',
+    log_geocache: 'Zalogovat keš', found_it: 'Nalezeno', note: 'Poznámka', submit_log: 'Odeslat log',
+    hint: 'Nápověda', description: 'Popis', recent_logs: 'Poslední logy', waypoints: 'Trasové body',
+    save_offline: 'Uložit offline', remove_offline: 'Odebrat offline kopii',
+    open_gc: 'Otevřít na geocaching.com ↗', offline_copy: 'offline kopie',
+    loading: 'Načítám…', no_desc: 'Popis není uložen.', compass: 'Kompas',
+    navigate: 'Navigace', close: 'Zavřít', mapy_nav: 'Navigovat v Mapy.cz',
+    gps_waiting: 'Čekám na GPS…', bearing: 'Azimut {0}°',
+    no_compass_note: ' · bez kompasu, šipka vůči severu',
+    compass_denied: 'Přístup ke kompasu zamítnut – šipka vůči severu.',
+    quicklog_btn: 'Nalezeno! (uložit koncept)', quicklog_saved: '✓ Koncept uložen — dokončíš v Nastavení',
+    draft: 'Koncept', edit: 'Upravit',
+    no_unfound_nearby: 'V okolí nejsou načtené žádné nenalezené keše.',
+    zoom_in: 'Přibliž mapu pro načtení keší', searching: 'Hledám…',
+    live_on: 'Živé načítání ZAPNUTO – keše se načítají při posunu mapy.',
+    live_off: 'Živé načítání POZASTAVENO – posouvej mapu bez požadavků na geocaching.com.',
+    radar_on: 'Radar zapnut – upozorní do {0} m. Nech aplikaci otevřenou.', radar_off: 'Radar vypnut',
+    radar_away: '{0} m odsud · klepni pro otevření',
+    rate_limited_some: 'geocaching.com omezuje požadavky – část výsledků chybí',
+    search_failed: 'Hledání selhalo: {0}',
+    throttling: 'geocaching.com právě omezuje požadavky.',
+    retrying_in: 'Zkusím to znovu za <b id="rl-count">{0}</b> s…',
+    saving_n: 'Ukládám {0}/{1} — klepni pro zrušení',
+    tiles_n: 'Mapové dlaždice {0}/{1} — klepni pro zrušení',
+    rate_pause: 'Omezeno — pokračuji za {0} s ({1}/{2})',
+    throttle_stop: 'geocaching.com stále omezuje — končím. Zkus to později.',
+    saved_n: 'Uloženo {0} keší pro offline.', save_cancelled: 'Zrušeno — {0} uloženo.',
+    tiles_stored: ' {0} mapových dlaždic uloženo.', failed_n: ' {0} selhalo.', skipped_cap: ' {0} vynecháno (max {1} najednou).',
+    no_logs: 'Žádné logy.', logs_failed: 'Logy se nepodařilo načíst: {0}',
+    write_text_first: 'Nejdřív napiš text logu.', log_posted: 'Log odeslán ✓',
+    log_rejected: 'Zamítnuto: {0}',
+    already_queued: 'Tento log už je ve frontě – odešle se automaticky.',
+    queued_busy: 'geocaching.com je zaneprázdněn – log ve frontě, odešle se automaticky.',
+    queued_server: 'Odeslání selhalo na serveru – log ve frontě. ({0})',
+    queued_offline: 'Bez připojení – log ve frontě, odešle se automaticky.',
+    queued_rejected: 'Log z fronty pro {0} zamítnut: {1}',
+    nothing_to_export: 'Žádné uložené keše k exportu.', export_gpx: 'Exportovat GPX',
+    update_ready: 'Nová verze — klepni pro aktualizaci',
+    no_key_osm: 'Chybí MAPY_API_KEY – používám OpenStreetMap dlaždice.',
+    place_search_key: 'Hledání míst vyžaduje Mapy.com API klíč.',
+    place_search_failed: 'Hledání místa selhalo: {0}', no_places: 'Nic nenalezeno.',
+    could_not_load: '{0} se nepodařilo načíst: {1}', everything_saved: 'Vše v zobrazení už je uloženo.',
+    no_match_filter: 'Žádné keše v zobrazení neodpovídají filtru.',
+  },
+};
+
+const CS_TYPE_LABELS = { traditional: 'Tradiční', multicache: 'Multi', mystery: 'Mystery', letterbox: 'Letterbox', earthcache: 'Earth', virtual: 'Virtuální', webcam: 'Webcam', wherigo: 'Wherigo', event: 'Event', mega_event: 'Mega', giga_event: 'Giga', cito: 'CITO' };
+
+const LANG = (() => {
+  const saved = localStorage.getItem('lang');
+  if (saved === 'en' || saved === 'cs') return saved;
+  return (navigator.language || '').toLowerCase().startsWith('cs') ? 'cs' : 'en';
+})();
+
+function T(key, ...args) {
+  let s = (STR[LANG] && STR[LANG][key]) ?? STR.en[key] ?? key;
+  args.forEach((a, i) => { s = s.replaceAll(`{${i}}`, a); });
+  return s;
+}
+
+function applyI18n() {
+  document.querySelectorAll('[data-i18n]').forEach((el) => { el.innerHTML = T(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = T(el.dataset.i18nPh); });
+}
 
 const TYPES = {
   traditional: { color: '#3d9948', glyph: 'T', label: 'Traditional' },
@@ -156,6 +318,10 @@ function herePos() {
 
 function typeInfo(t) { return TYPES[t] || { color: '#9e9e9e', glyph: '•', label: t || '?' }; }
 
+function typeLabel(t) {
+  return LANG === 'cs' ? (CS_TYPE_LABELS[t] || typeInfo(t).label) : typeInfo(t).label;
+}
+
 function ratingDots(v) {
   let html = '<span class="dots">';
   for (let i = 1; i <= 5; i++) {
@@ -245,9 +411,9 @@ function calloutHTML(c) {
         ${c.status && c.status !== 'enabled' ? `<span>⚠ ${esc(c.status)}</span>` : ''}
       </div>
       <div class="co-ratings">
-        <div class="co-rate"><div class="lab">Difficulty</div>${ratingDots(c.difficulty)}</div>
-        <div class="co-rate"><div class="lab">Terrain</div>${ratingDots(c.terrain)}</div>
-        <div class="co-rate"><div class="lab">Size</div>${sizeDots(c.size)}</div>
+        <div class="co-rate"><div class="lab">${T('difficulty')}</div>${ratingDots(c.difficulty)}</div>
+        <div class="co-rate"><div class="lab">${T('terrain')}</div>${ratingDots(c.terrain)}</div>
+        <div class="co-rate"><div class="lab">${T('size')}</div>${sizeDots(c.size)}</div>
         <div class="co-code">${esc(c.wp)}</div>
       </div>
     </div>`;
@@ -260,7 +426,7 @@ function initMap() {
 
   state.tileLayer = tileLayerFor(state.mapset, state.config.mapyApiKey).addTo(state.map);
   if (!state.config.mapyApiKey) {
-    showBanner('No MAPY_API_KEY configured – using OpenStreetMap tiles.', 6000);
+    showBanner(T('no_key_osm'), 6000);
     $('mapset').disabled = true;
   }
 
@@ -345,9 +511,7 @@ function setLive(on, quiet) {
   btn.innerHTML = on ? LIVE_ICONS.on : LIVE_ICONS.off;
   btn.classList.toggle('active', on);
   if (!quiet) {
-    showBanner(on
-      ? 'Live loading ON – caches load as you pan.'
-      : 'Live loading PAUSED – pan freely, no requests to geocaching.com.', 3000);
+    showBanner(on ? T('live_on') : T('live_off'), 3000);
   }
   if (on) {
     state.lastBboxKey = '';
@@ -360,7 +524,7 @@ function setLive(on, quiet) {
 async function runSearch() {
   if (!state.live) return;
   if (state.map.getZoom() < 12) {
-    showBanner('Zoom in to load caches', 2500);
+    showBanner(T('zoom_in'), 2500);
     return;
   }
   const b = state.map.getBounds();
@@ -374,10 +538,10 @@ async function runSearch() {
     const data = await api(`/api/caches?ne_lat=${b.getNorth()}&ne_lon=${b.getEast()}` +
       `&sw_lat=${b.getSouth()}&sw_lon=${b.getWest()}&limit=200`);
     ingestCaches(data.caches);
-    if (data.rateLimited) showBanner('geocaching.com rate limit – some results missing', 4000);
+    if (data.rateLimited) showBanner(T('rate_limited_some'), 4000);
   } catch (e) {
     state.lastBboxKey = '';
-    showBanner(`Search failed: ${e.message}`, 4000);
+    showBanner(T('search_failed', e.message), 4000);
   } finally {
     $('search-spinner').classList.add('hidden');
   }
@@ -394,12 +558,29 @@ function matchesFilter(c) {
   return true;
 }
 
-function ingestCaches(caches) {
+function ingestCaches(caches, persist = true) {
+  const fresh = [];
   for (const c of caches) {
     if (!c.wp || c.lat == null) continue;
     state.cacheData.set(c.wp, c);
+    fresh.push({ ...c, seenAt: Date.now() });
   }
   applyFilters();
+  if (persist && fresh.length) DB.putSummaries(fresh).catch(() => {});
+}
+
+const SUMMARY_LIMIT = 3000;
+
+async function restoreSummaries() {
+  // map memory: areas already seen render instantly, with zero gc.com requests
+  try {
+    const all = (await DB.allSummaries()) || [];
+    all.sort((a, b) => (b.seenAt || 0) - (a.seenAt || 0));
+    if (all.length > SUMMARY_LIMIT) {
+      DB.deleteSummaries(all.slice(SUMMARY_LIMIT).map((c) => c.wp)).catch(() => {});
+    }
+    ingestCaches(all.slice(0, SUMMARY_LIMIT), false);
+  } catch { /* first run */ }
 }
 
 function applyFilters() {
@@ -529,7 +710,7 @@ async function openSearchedCache(code) {
 async function geocode(q, showList) {
   const key = state.config.mapyApiKey;
   if (!key) {
-    if (showList) showBanner('Place search needs the Mapy.com API key.', 3500);
+    if (showList) showBanner(T('place_search_key'), 3500);
     return;
   }
   let data;
@@ -539,7 +720,7 @@ async function geocode(q, showList) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     data = await res.json();
   } catch (e) {
-    if (showList) showBanner(`Place search failed: ${e.message}`, 3500);
+    if (showList) showBanner(T('place_search_failed', e.message), 3500);
     return;
   }
   const items = (data.items || []).map((it) => ({
@@ -553,7 +734,7 @@ async function geocode(q, showList) {
 
   const ul = $('search-results');
   if (!items.length) {
-    ul.innerHTML = '<li><span class="sr-sub">No places found.</span></li>';
+    ul.innerHTML = `<li><span class="sr-sub">${T('no_places')}</span></li>`;
     ul.classList.remove('hidden');
     return;
   }
@@ -670,6 +851,26 @@ function setFollow(on) {
   $('btn-locate').classList.toggle('active', on);
 }
 
+function nearestUnfound() {
+  startGeolocation();
+  const here = herePos();
+  if (!here) {
+    state.nearestPending = true;
+    showBanner(T('gps_waiting'), 3000);
+    return;
+  }
+  const best = [...state.cacheData.values()]
+    .filter((c) => matchesFilter(c) && !c.found
+      && (!c.status || c.status === 'enabled') && c.lat != null)
+    .map((c) => ({ c, d: distanceM(here, c) }))
+    .sort((a, b) => a.d - b.d)[0];
+  if (!best) {
+    showBanner(T('no_unfound_nearby'), 3500);
+    return;
+  }
+  openCompass({ wp: best.c.wp, name: best.c.name, lat: best.c.lat, lon: best.c.lon });
+}
+
 function startGeolocation() {
   if (state.watchId != null || !('geolocation' in navigator)) return;
   state.watchId = navigator.geolocation.watchPosition(onPosition, (err) => {
@@ -694,6 +895,7 @@ function onPosition(pos) {
   if (state.follow) state.map.panTo(ll);
   if (state.compassTarget) updateCompass();
   if (state.radar.on) radarCheck();
+  if (state.nearestPending) { state.nearestPending = false; nearestUnfound(); }
 }
 
 /* ---------------- radar mode ---------------- */
@@ -706,7 +908,7 @@ async function toggleRadar() {
     $('btn-radar').classList.remove('radar-on');
     $('radar-alert').classList.add('hidden');
     if (r.wakeLock) { try { await r.wakeLock.release(); } catch { /* ok */ } r.wakeLock = null; }
-    showBanner('Radar off', 1500);
+    showBanner(T('radar_off'), 1500);
     return;
   }
   r.on = true;
@@ -714,7 +916,7 @@ async function toggleRadar() {
   startGeolocation();
   initAudio();          // user gesture: unlock audio now
   await acquireWakeLock();
-  showBanner(`Radar on – alerts within ${r.radius} m. Keep the app open.`, 3500);
+  showBanner(T('radar_on', r.radius), 3500);
   radarCheck();
 }
 
@@ -782,7 +984,7 @@ function radarCheck() {
     r.alerted.set(nearest.c.wp, now);
     radarBeep();
     const el = $('radar-alert');
-    el.innerHTML = `<b>${esc(nearest.c.name)}</b>${Math.round(nearest.d)} m away · tap to open`;
+    el.innerHTML = `<b>${esc(nearest.c.name)}</b>${T('radar_away', Math.round(nearest.d))}`;
     el.classList.remove('hidden');
     el.onclick = () => { el.classList.add('hidden'); openDetail(nearest.c.wp); };
     clearTimeout(el._t);
@@ -808,7 +1010,7 @@ async function notifyLocal(c, dist) {
 /* ---------------- detail sheet ---------------- */
 
 async function openDetail(wp, isRetry) {
-  openSheet(wp, '<p class="note" style="padding:16px">Loading…</p>');
+  openSheet(wp, `<p class="note" style="padding:16px">${T('loading')}</p>`);
   let detail = null;
   let offline = false;
   try {
@@ -819,7 +1021,7 @@ async function openDetail(wp, isRetry) {
     if (!detail) {
       if (e.status === 429 && !isRetry) return rateLimitRetry(wp, e.retryAfter || 30);
       $('sheet-content').innerHTML =
-        `<p class="error-text" style="padding:16px">Could not load ${esc(wp)}: ${esc(e.message)}</p>`;
+        `<p class="error-text" style="padding:16px">${esc(T('could_not_load', wp, e.message))}</p>`;
       return;
     }
   }
@@ -832,8 +1034,8 @@ async function openDetail(wp, isRetry) {
 
 async function rateLimitRetry(wp, wait) {
   $('sheet-content').innerHTML =
-    `<div style="padding:16px"><p class="note">geocaching.com is throttling requests right now.</p>
-     <p class="note">Retrying automatically in <b id="rl-count">${wait}</b> s…</p></div>`;
+    `<div style="padding:16px"><p class="note">${T('throttling')}</p>
+     <p class="note">${T('retrying_in', wait)}</p></div>`;
   let left = wait;
   const iv = setInterval(() => {
     left--;
@@ -881,25 +1083,25 @@ function renderDetail(d, flags) {
         <h2>${esc(d.name)}</h2>
         <div class="co-type-badge" style="background:${d.found ? '#fbc02d' : t.color}">${d.found ? '☺' : t.glyph}</div>
       </div>
-      <div class="placed">Placed by <b>${esc(d.author || '?')}</b>${d.hidden ? ` on ${esc(d.hidden)}` : ''}
-        ${flags.offline ? ' · <b>offline copy</b>' : ''}
+      <div class="placed">${T('placed_by')} <b>${esc(d.author || '?')}</b>${d.hidden ? ` ${T('on_date')} ${esc(d.hidden)}` : ''}
+        ${flags.offline ? ` · <b>${T('offline_copy')}</b>` : ''}
         ${d.status && d.status !== 'enabled' ? ` · ⚠ ${esc(d.status)}` : ''}</div>
       <div class="drates">
-        <div><div class="lab">Difficulty</div>${ratingDots(d.difficulty)}</div>
-        <div><div class="lab">Terrain</div>${ratingDots(d.terrain)}</div>
-        <div><div class="lab">Size</div>${sizeDots(d.size)}</div>
+        <div><div class="lab">${T('difficulty')}</div>${ratingDots(d.difficulty)}</div>
+        <div><div class="lab">${T('terrain')}</div>${ratingDots(d.terrain)}</div>
+        <div><div class="lab">${T('size')}</div>${sizeDots(d.size)}</div>
       </div>
     </div>
     ${d.lat != null ? `<div class="dcoords"><span>${gcCoords(d.lat, d.lon)}</span><span class="dist">${dist}</span></div>` : ''}
     <div class="dstats">
       <div>♥ ${d.favorites ?? 0}</div>
       ${founds != null ? `<div>☺ ${founds}</div>` : ''}
-      <div>${esc(t.label)}</div>
+      <div>${esc(typeLabel(d.type))}</div>
     </div>
 
     <div class="dactions">
-      <button class="btn" id="d-log-btn">Log Geocache</button>
-      <button class="btn secondary round" id="d-compass" title="Compass">${ICONS.compass}</button>
+      <button class="btn" id="d-log-btn">${T('log_geocache')}</button>
+      <button class="btn secondary round" id="d-compass" title="${T('compass')}">${ICONS.compass}</button>
       <button class="btn secondary round" id="d-mapy" title="Navigate in Mapy.cz">${ICONS.mapy}</button>
     </div>
 
@@ -907,25 +1109,25 @@ function renderDetail(d, flags) {
       <div id="d-logform-holder"></div>
       ${d.hint ? `
         <button class="drow" id="row-hint">
-          <span class="ric">${ICONS.bulb}</span><span class="rlabel">Hint</span><span class="chev">›</span>
+          <span class="ric">${ICONS.bulb}</span><span class="rlabel">${T('hint')}</span><span class="chev">›</span>
         </button>
         <div class="rbody hidden" id="body-hint"><div class="hint-text">${esc(d.hint)}</div></div>` : ''}
       <button class="drow" id="row-desc">
-        <span class="ric">${ICONS.doc}</span><span class="rlabel">Description</span><span class="chev">›</span>
+        <span class="ric">${ICONS.doc}</span><span class="rlabel">${T('description')}</span><span class="chev">›</span>
       </button>
       <div class="rbody hidden" id="body-desc">
-        ${d.summaryHtml ? `<p><i>${d.summaryHtml}</i></p>` : ''}${d.descriptionHtml || '<p class="note">No description stored.</p>'}
+        ${d.summaryHtml ? `<p><i>${d.summaryHtml}</i></p>` : ''}${d.descriptionHtml || `<p class="note">${T('no_desc')}</p>`}
       </div>
       <button class="drow" id="row-logs">
         <span class="ric" style="background:#546e7a">${ICONS.logs}</span>
-        <span class="rlabel">Recent logs</span>
+        <span class="rlabel">${T('recent_logs')}</span>
         <span class="rmeta" id="logs-meta">${d.recentLogs ? logsSummary(d.recentLogs) : ''}</span>
         <span class="chev">›</span>
       </button>
-      <div class="rbody hidden" id="body-logs"><p class="note">Loading…</p></div>
+      <div class="rbody hidden" id="body-logs"><p class="note">${T('loading')}</p></div>
       ${(d.waypoints || []).length ? `
         <button class="drow" id="row-wp">
-          <span class="ric">${ICONS.flag}</span><span class="rlabel">Waypoints</span>
+          <span class="ric">${ICONS.flag}</span><span class="rlabel">${T('waypoints')}</span>
           <span class="rmeta">${d.waypoints.length}</span><span class="chev">›</span>
         </button>
         <div class="rbody hidden" id="body-wp">
@@ -933,7 +1135,7 @@ function renderDetail(d, flags) {
             <div class="wp-row"><b>${esc(w.id)}</b> ${esc(w.type || '')}
               ${w.location ? `· ${gcCoords(w.location.lat, w.location.lon)}` : ''}
               ${w.note ? `<br><span class="note">${esc(w.note)}</span>` : ''}
-              ${w.location ? `<div class="wp-actions"><button data-wpi="${i}" class="wp-nav">Compass</button></div>` : ''}
+              ${w.location ? `<div class="wp-actions"><button data-wpi="${i}" class="wp-nav">${T('compass')}</button></div>` : ''}
             </div>`).join('')}
         </div>` : ''}
     </div>
@@ -941,10 +1143,10 @@ function renderDetail(d, flags) {
     <div class="drows">
       <button class="drow" id="d-save">
         <span class="ric" style="background:${flags.saved ? '#e53935' : 'var(--green)'}">${ICONS.doc}</span>
-        <span class="rlabel">${flags.saved ? 'Remove offline copy' : 'Save offline'}</span>
+        <span class="rlabel">${flags.saved ? T('remove_offline') : T('save_offline')}</span>
       </button>
     </div>
-    <div class="link-row"><a href="${esc(d.url)}" target="_blank" rel="noopener">Open on geocaching.com ↗</a></div>
+    <div class="link-row"><a href="${esc(d.url)}" target="_blank" rel="noopener">${T('open_gc')}</a></div>
   `;
 
   $('sheet-code').textContent = d.wp;
@@ -991,6 +1193,10 @@ function renderDetail(d, flags) {
     renderDetail(d, flags);
     refreshSaved();
   };
+
+  if (state.draftEdit && state.draftEdit.wp === d.wp) {
+    toggleLogForm(d, state.draftEdit);
+  }
 }
 
 function logsSummary(logs) {
@@ -1000,10 +1206,12 @@ function logsSummary(logs) {
 }
 
 function renderLogsInto(body, logs) {
-  if (!logs || !logs.length) { body.innerHTML = '<p class="note">No logs found.</p>'; return; }
+  if (!logs || !logs.length) { body.innerHTML = `<p class="note">${T('no_logs')}</p>`; return; }
   body.innerHTML = logs.map((l) => {
     const info = logInfo(l.type);
     const txt = esc(l.text || '').replace(/\r?\n/g, '<br>');
+    const imgs = (l.images || []).map((u) =>
+      `<a href="${esc(u)}" target="_blank" rel="noopener"><img class="log-img" src="${esc(u)}" loading="lazy" alt=""></a>`).join('');
     return `<div class="log-entry">
       <div class="log-head">
         <span class="log-glyph" style="background:${info.c}">${info.g}</span>
@@ -1011,6 +1219,7 @@ function renderLogsInto(body, logs) {
         <span class="log-date">${esc(l.date || '')}</span>
       </div>
       ${txt ? `<div class="log-text">${txt}</div>` : ''}
+      ${imgs ? `<div class="log-imgs">${imgs}</div>` : ''}
     </div>`;
   }).join('');
 }
@@ -1030,26 +1239,26 @@ async function loadLogs(d, flags) {
     $('logs-meta').innerHTML = logsSummary(d.recentLogs);
     if (flags.saved) await DB.saveCache(d);  // keep offline copy in sync
   } catch (e) {
-    body.innerHTML = `<p class="error-text">Could not load logs: ${esc(e.message)}</p>`;
+    body.innerHTML = `<p class="error-text">${T('logs_failed', esc(e.message))}</p>`;
   }
 }
 
 let logFormType = 'found_it';
 
-function toggleLogForm(d) {
+function toggleLogForm(d, draft) {
   const holder = $('d-logform-holder');
-  if (holder.innerHTML) { holder.innerHTML = ''; return; }
-  logFormType = 'found_it';
+  if (holder.innerHTML && !draft) { holder.innerHTML = ''; return; }
+  logFormType = (draft && draft.type) || 'found_it';
   holder.innerHTML = `
     <div class="rbody log-form">
       <div class="logtypes">
-        <button data-t="found_it" class="sel">Found it</button>
-        <button data-t="didnt_find_it">DNF</button>
-        <button data-t="note">Note</button>
+        <button data-t="found_it" class="${logFormType === 'found_it' ? 'sel' : ''}">${T('found_it')}</button>
+        <button data-t="didnt_find_it" class="${logFormType === 'didnt_find_it' ? 'sel' : ''}">DNF</button>
+        <button data-t="note" class="${logFormType === 'note' ? 'sel' : ''}">${T('note')}</button>
       </div>
-      <input type="date" id="log-date" value="${new Date().toISOString().slice(0, 10)}">
-      <textarea id="log-text" placeholder="TFTC!"></textarea>
-      <button class="btn" id="log-submit">Submit log</button>
+      <input type="date" id="log-date" value="${(draft && draft.date) || new Date().toISOString().slice(0, 10)}">
+      <textarea id="log-text" placeholder="TFTC!">${draft ? esc(draft.text || '') : ''}</textarea>
+      <button class="btn" id="log-submit">${T('submit_log')}</button>
       <div class="note" id="log-status"></div>
     </div>`;
   holder.querySelectorAll('.logtypes button').forEach((b) => {
@@ -1070,31 +1279,40 @@ async function submitLog(wp) {
     date: $('log-date').value,
   };
   const status = $('log-status');
-  if (!entry.text) { status.textContent = 'Write some text first.'; return; }
+  if (!entry.text) { status.textContent = T('write_text_first'); return; }
   $('log-submit').disabled = true;
+  const finishDraft = async () => {
+    if (state.draftEdit && state.draftEdit.wp === wp) {
+      await DB.deletePending(state.draftEdit.id).catch(() => {});
+      state.draftEdit = null;
+      refreshPendingInfo();
+    }
+  };
   try {
     await api('/api/log', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(entry),
     });
-    status.textContent = 'Log posted ✓';
+    await finishDraft();
+    status.textContent = T('log_posted');
     $('log-text').value = '';
   } catch (e) {
     if (e.status && e.status < 500 && e.status !== 429) {
-      status.textContent = `Rejected: ${e.message}`;
+      status.textContent = T('log_rejected', e.message);
     } else {
+      await finishDraft();   // the queued entry replaces the draft
       const pending = (await DB.pendingLogs()) || [];
-      const dup = pending.some((p) => logKey(p) === logKey(entry));
+      const dup = pending.some((p) => !p.draft && logKey(p) === logKey(entry));
       if (!dup) await DB.queueLog(entry);
       if (dup) {
-        status.textContent = 'This log is already queued – it will upload automatically.';
+        status.textContent = T('already_queued');
       } else if (e.status === 429) {
-        status.textContent = 'geocaching.com is busy – log queued, will upload automatically.';
+        status.textContent = T('queued_busy');
       } else if (e.status >= 500) {
-        status.textContent = `Posting failed on the server – log queued for retry. (${e.message})`;
+        status.textContent = T('queued_server', e.message);
       } else {
-        status.textContent = 'No connection – log queued, will retry automatically.';
+        status.textContent = T('queued_offline');
       }
       refreshPendingInfo();
     }
@@ -1141,7 +1359,7 @@ async function saveArea() {
   let throttleStrikes = 0;
   for (const c of queue) {
     if (bulk.cancel) break;
-    pill.innerHTML = `<span class="pulse"></span>Saving ${done + 1}/${queue.length} — tap to cancel`;
+    pill.innerHTML = `<span class="pulse"></span>${T('saving_n', done + 1, queue.length)}`;
     try {
       const detail = await api(`/api/cache/${c.wp}`);
       await DB.saveCache(detail);
@@ -1151,13 +1369,13 @@ async function saveArea() {
       if (e.status === 429) {
         throttleStrikes++;
         if (throttleStrikes >= 3) {
-          showBanner('geocaching.com keeps throttling — stopping here. Retry later.', 5000);
+          showBanner(T('throttle_stop'), 5000);
           break;
         }
         // back off, then retry this same cache once
         const wait = e.retryAfter || 60;
         for (let s = wait; s > 0 && !bulk.cancel; s--) {
-          pill.innerHTML = `<span class="pulse"></span>Rate limited — resuming in ${s} s (${done}/${queue.length})`;
+          pill.innerHTML = `<span class="pulse"></span>${T('rate_pause', s, done, queue.length)}`;
           await new Promise((r) => setTimeout(r, 1000));
         }
         if (bulk.cancel) break;
@@ -1181,12 +1399,12 @@ async function saveArea() {
 
   bulk.running = false;
   pill.onclick = null;
-  pill.innerHTML = '<span class="pulse"></span>Searching…';
+  pill.innerHTML = `<span class="pulse"></span>${T('searching')}`;
   pill.classList.add('hidden');
-  let msg = bulk.cancel ? `Cancelled — ${done} saved.` : `Saved ${done} caches for offline.`;
-  if (tiles) msg += ` ${tiles} map tiles stored.`;
-  if (failed) msg += ` ${failed} failed.`;
-  if (skippedCap) msg += ` ${skippedCap} skipped (max ${CAP} per run).`;
+  let msg = bulk.cancel ? T('save_cancelled', done) : T('saved_n', done);
+  if (tiles) msg += T('tiles_stored', tiles);
+  if (failed) msg += T('failed_n', failed);
+  if (skippedCap) msg += T('skipped_cap', skippedCap, CAP);
   showBanner(msg, 6000);
   refreshSaved();
 }
@@ -1229,7 +1447,7 @@ async function downloadBaseMap() {
   const btn = $('btn-basemap');
   if (baseMap.running) { baseMap.cancel = true; return; }
   if (!state.config.mapyApiKey) {
-    showBanner('Base map needs the Mapy.com API key.', 3500);
+    showBanner(T('basemap_needs_key'), 3500);
     return;
   }
   const urls = [];
@@ -1242,22 +1460,19 @@ async function downloadBaseMap() {
       const url = urls.pop();
       try { await fetch(url, { mode: 'no-cors' }); } catch { baseMap.cancel = true; break; }
       done++;
-      if (done % 50 === 0) btn.textContent = `Downloading… ${done} tiles — tap to cancel`;
+      if (done % 50 === 0) btn.textContent = T('basemap_progress', done);
     }
   });
   await Promise.all(workers);
   baseMap.running = false;
   if (!baseMap.cancel) localStorage.setItem('czBaseMap', new Date().toISOString().slice(0, 10));
   refreshBaseMapButton();
-  showBanner(baseMap.cancel ? `Base map cancelled (${done} tiles kept).`
-    : `Czechia base map stored (${done} tiles).`, 5000);
+  showBanner(baseMap.cancel ? T('basemap_cancelled', done) : T('basemap_stored', done), 5000);
 }
 
 function refreshBaseMapButton() {
   const when = localStorage.getItem('czBaseMap');
-  $('btn-basemap').textContent = when
-    ? `Czechia base map: downloaded ${when} — tap to refresh`
-    : 'Download Czechia base map (~60 MB)';
+  $('btn-basemap').textContent = when ? T('basemap_done', when) : T('basemap_btn');
 }
 
 async function prefetchTiles(bounds, pill) {
@@ -1271,7 +1486,7 @@ async function prefetchTiles(bounds, pill) {
     } catch { /* offline mid-way - stop quietly */ break; }
     done++;
     if (done % 20 === 0) {
-      pill.innerHTML = `<span class="pulse"></span>Map tiles ${done}/${urls.length} — tap to cancel`;
+      pill.innerHTML = `<span class="pulse"></span>${T('tiles_n', done, urls.length)}`;
     }
   }
   return done;
@@ -1288,6 +1503,7 @@ async function flushPending() {
     const pending = await DB.pendingLogs();
     const seen = new Set();
     for (const entry of pending || []) {
+      if (entry.draft) continue;   // drafts wait for the user to finish them
       const key = logKey(entry);
       if (seen.has(key)) {           // identical duplicate in the queue
         await DB.deletePending(entry.id);
@@ -1304,7 +1520,7 @@ async function flushPending() {
       } catch (e) {
         if (e.status && e.status < 500 && e.status !== 429) {
           await DB.deletePending(entry.id);
-          showBanner(`Queued log for ${entry.wp} rejected: ${e.message}`, 5000);
+          showBanner(T('queued_rejected', entry.wp, e.message), 5000);
         }
       }
     }
@@ -1318,22 +1534,30 @@ const LOG_LABELS = { found_it: 'Found it', didnt_find_it: 'DNF', note: 'Note' };
 
 async function refreshPendingInfo() {
   const pending = (await DB.pendingLogs()) || [];
-  $('pending-info').textContent = pending.length
-    ? `${pending.length} pending log(s):`
-    : 'No pending logs.';
+  $('pending-info').textContent = pending.length ? T('pending_n', pending.length) : T('no_pending');
   const ul = $('pending-list');
   ul.innerHTML = pending.map((p) => `
     <li>
       <div class="pl-main">
-        <b>${esc(p.wp)}</b> · ${esc(LOG_LABELS[p.type] || p.type)} · ${esc(p.date || '')}
+        ${p.draft ? `<span class="pl-draft">✎ ${T('draft')}</span> ` : ''}<b>${esc(p.wp)}</b>
+        · ${esc(LOG_LABELS[p.type] || p.type)} · ${esc(p.date || '')}
         <div class="pl-text">${esc((p.text || '').slice(0, 60))}</div>
       </div>
+      ${p.draft ? `<button class="pl-edit" data-id="${p.id}">${T('edit')}</button>` : ''}
       <button class="pl-del" data-id="${p.id}" title="Delete">✕</button>
     </li>`).join('');
   ul.querySelectorAll('.pl-del').forEach((btn) => {
     btn.onclick = async () => {
       await DB.deletePending(Number(btn.dataset.id));
       refreshPendingInfo();
+    };
+  });
+  ul.querySelectorAll('.pl-edit').forEach((btn) => {
+    btn.onclick = () => {
+      const entry = pending.find((p) => p.id === Number(btn.dataset.id));
+      if (!entry) return;
+      state.draftEdit = entry;
+      openDetail(entry.wp);
     };
   });
 }
@@ -1350,13 +1574,32 @@ function openCompass(target) {
       typeof DeviceOrientationEvent.requestPermission === 'function') {
     DeviceOrientationEvent.requestPermission().then((p) => {
       if (p === 'granted') window.addEventListener('deviceorientation', onOrientation);
-      else $('compass-sub').textContent = 'Compass permission denied – arrow relative to north.';
+      else $('compass-sub').textContent = T('compass_denied');
     }).catch(() => {});
   } else {
     window.addEventListener('deviceorientationabsolute', onOrientation);
     window.addEventListener('deviceorientation', onOrientation);
   }
   $('compass-mapy').onclick = () => window.open(mapyRouteURL(target), '_blank');
+
+  const quick = $('compass-quicklog');
+  quick.classList.toggle('hidden', !target.wp);
+  quick.disabled = false;
+  quick.textContent = T('quicklog_btn');
+  quick.onclick = async () => {
+    const now = new Date();
+    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    await DB.queueLog({
+      wp: target.wp,
+      type: 'found_it',
+      text: `Found ${now.toISOString().slice(0, 10)} ${hhmm}. `,
+      date: now.toISOString().slice(0, 10),
+      draft: true,
+    });
+    quick.disabled = true;
+    quick.textContent = T('quicklog_saved');
+    refreshPendingInfo();
+  };
   updateCompass();
 }
 
@@ -1382,7 +1625,7 @@ function updateCompass() {
   const here = herePos();
   if (!here) {
     $('compass-distance').textContent = '— m';
-    $('compass-sub').textContent = 'Waiting for GPS…';
+    $('compass-sub').textContent = T('gps_waiting');
     return;
   }
   const brg = bearingTo(here, t);
@@ -1393,8 +1636,8 @@ function updateCompass() {
   $('compass-dial').style.transform = `rotate(${-heading}deg)`;
   $('compass-distance').textContent = fmtDist(dist);
   $('compass-sub').textContent =
-    `Bearing ${Math.round(brg)}° · GPS ±${Math.round(state.lastPosition.coords.accuracy)} m` +
-    (state.heading == null ? ' · no compass, arrow relative to north' : '');
+    `${T('bearing', Math.round(brg))} · GPS ±${Math.round(state.lastPosition.coords.accuracy)} m` +
+    (state.heading == null ? T('no_compass_note') : '');
 }
 
 /* ---------------- saved tab ---------------- */
@@ -1414,6 +1657,49 @@ async function refreshSaved() {
   list.querySelectorAll('li').forEach((li) => { li.onclick = () => openDetail(li.dataset.wp); });
 }
 
+/* ---------------- GPX export ---------------- */
+
+const GPX_TYPE_NAMES = {
+  traditional: 'Traditional Cache', multicache: 'Multi-cache',
+  mystery: 'Unknown Cache', letterbox: 'Letterbox Hybrid',
+  earthcache: 'Earthcache', virtual: 'Virtual Cache', webcam: 'Webcam Cache',
+  wherigo: 'Wherigo Cache', event: 'Event Cache',
+};
+
+function buildGPX(caches) {
+  const wpts = caches.filter((c) => c.lat != null).map((c) => `
+  <wpt lat="${c.lat}" lon="${c.lon}">
+    <name>${esc(c.wp)}</name>
+    <desc>${esc(c.name)} | D${c.difficulty ?? '?'} T${c.terrain ?? '?'} ${esc(c.size || '')}</desc>
+    <sym>Geocache</sym>
+    <type>Geocache|${esc(GPX_TYPE_NAMES[c.type] || 'Geocache')}</type>
+  </wpt>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="cgeo-web" xmlns="http://www.topografix.com/GPX/1/1">${wpts}
+</gpx>`;
+}
+
+async function exportSavedGPX() {
+  const caches = (await DB.allCaches()) || [];
+  if (!caches.length) {
+    showBanner(T('nothing_to_export'), 3000);
+    return;
+  }
+  const xml = buildGPX(caches);
+  const file = new File([xml], 'cgeo-saved.gpx', { type: 'application/gpx+xml' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'Saved geocaches' });
+      return;
+    } catch { /* user cancelled or unsupported - fall back to download */ }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([xml], { type: 'application/gpx+xml' }));
+  a.download = 'cgeo-saved.gpx';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 /* ---------------- settings / status ---------------- */
 
 async function refreshStatus() {
@@ -1421,14 +1707,14 @@ async function refreshStatus() {
   let html;
   try {
     const s = await api('/api/status');
-    const finds = s.findCount != null ? ` · <b>☺ ${s.findCount}</b> finds` : '';
+    const finds = s.findCount != null ? T('finds_suffix', s.findCount) : '';
     html = s.fake
-      ? `<b>FAKE MODE</b> – server is generating demo data (GC_FAKE=1).${finds}`
+      ? T('status_fake', '', finds)
       : (s.loggedIn
-        ? `Signed in to geocaching.com as <b>${esc(s.username)}</b>${finds}.`
-        : `<span class="error-text">Not signed in: ${esc(s.error || 'unknown error')}</span>`);
+        ? T('status_signed', esc(s.username), finds)
+        : `<span class="error-text">${T('status_not_signed', esc(s.error || '?'))}</span>`);
   } catch (e) {
-    html = `<span class="error-text">Server unreachable: ${esc(e.message)}</span>`;
+    html = `<span class="error-text">${T('server_unreachable', esc(e.message))}</span>`;
   }
   card.innerHTML = `${html}<div class="note">cgeo web v${APP_VERSION}</div>`;
 }
@@ -1453,7 +1739,7 @@ function buildFilterUI() {
   holder.innerHTML = FILTER_CHIP_TYPES.map((t) => {
     const info = typeInfo(t);
     return `<button data-type="${t}">
-      <span class="tdot" style="background:${info.color}"></span>${info.label}</button>`;
+      <span class="tdot" style="background:${info.color}"></span>${typeLabel(t)}</button>`;
   }).join('');
   holder.querySelectorAll('button').forEach((b) => {
     b.onclick = () => {
@@ -1526,11 +1812,13 @@ async function boot() {
     catch { /* keep defaults */ }
   }
 
+  applyI18n();
   initMap();
   initTabs();
   buildFilterUI();
   updateFilterBadge();
   initSearch();
+  restoreSummaries();
 
   document.querySelectorAll('#seg-view button').forEach((b) => {
     b.onclick = () => setView(b.dataset.view);
@@ -1546,6 +1834,14 @@ async function boot() {
   $('btn-savearea').onclick = saveArea;
   setLive(state.live, true);
   $('btn-live').onclick = () => setLive(!state.live);
+  $('btn-nearest').onclick = nearestUnfound;
+  $('btn-gpx').onclick = exportSavedGPX;
+  $('lang-select').value = localStorage.getItem('lang') || 'auto';
+  $('lang-select').onchange = (e) => {
+    if (e.target.value === 'auto') localStorage.removeItem('lang');
+    else localStorage.setItem('lang', e.target.value);
+    location.reload();
+  };
   $('sheet-backdrop').onclick = closeSheet;
   $('sheet-close').onclick = closeSheet;
   $('compass-close').onclick = closeCompass;
@@ -1569,7 +1865,7 @@ async function boot() {
   $('btn-clear-tiles').onclick = () => {
     if (navigator.serviceWorker.controller) {
       navigator.serviceWorker.controller.postMessage({ type: 'clear-tiles' });
-      showBanner('Tile cache cleared', 2000);
+      showBanner(T('tiles_cleared'), 2000);
     }
   };
 

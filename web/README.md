@@ -26,7 +26,12 @@ offline" per cache plus bulk save of everything in view (capped at 50 per
 run) which also downloads the area's map tiles (zoom up to 16, max 600
 tiles/run) for offline use, a live-loading pause switch (explore distant
 areas without burning the gc.com rate limit), the user's find count in
-Settings, and instant offline startup from the last known configuration.
+Settings, instant offline startup from the last known configuration,
+downloadable Czechia base map, map memory (seen caches persist across
+restarts with zero re-requests), nearest-unfound compass shortcut, quick
+field-log drafts from the compass, GPX export of saved caches (share into
+the Mapy.com app), photos attached to logs (cached for offline), and an
+English/Czech interface (auto-detected, switchable in Settings).
 
 The server runs on **any computer with Python 3.9+** — a Raspberry Pi, a
 Windows/Mac/Linux PC, a NAS, or a small cloud VM. Sections 1a/1b show the two

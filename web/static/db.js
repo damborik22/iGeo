@@ -1,7 +1,8 @@
 /* Tiny promise wrapper around IndexedDB.
  * Stores:
- *   caches  – full cache details saved for offline use, keyed by wp
- *   pending – queued log posts waiting for connectivity, keyed by auto id
+ *   caches    – full cache details saved for offline use, keyed by wp
+ *   pending   – queued log posts (and drafts) waiting, keyed by auto id
+ *   summaries – lightweight search results remembered across restarts
  */
 const DB = (() => {
   let dbPromise = null;
@@ -9,7 +10,7 @@ const DB = (() => {
   function open() {
     if (!dbPromise) {
       dbPromise = new Promise((resolve, reject) => {
-        const req = indexedDB.open('cgeo-web', 1);
+        const req = indexedDB.open('cgeo-web', 2);
         req.onupgradeneeded = () => {
           const db = req.result;
           if (!db.objectStoreNames.contains('caches')) {
@@ -17,6 +18,9 @@ const DB = (() => {
           }
           if (!db.objectStoreNames.contains('pending')) {
             db.createObjectStore('pending', { keyPath: 'id', autoIncrement: true });
+          }
+          if (!db.objectStoreNames.contains('summaries')) {
+            db.createObjectStore('summaries', { keyPath: 'wp' });
           }
         };
         req.onsuccess = () => resolve(req.result);
@@ -50,5 +54,9 @@ const DB = (() => {
     queueLog: (entry) => tx('pending', 'readwrite', (s) => { s.add(entry); return {}; }),
     pendingLogs: () => tx('pending', 'readonly', (s) => reqValue(s.getAll(), {})),
     deletePending: (id) => tx('pending', 'readwrite', (s) => { s.delete(id); return {}; }),
+
+    putSummaries: (list) => tx('summaries', 'readwrite', (s) => { list.forEach((c) => s.put(c)); return {}; }),
+    allSummaries: () => tx('summaries', 'readonly', (s) => reqValue(s.getAll(), {})),
+    deleteSummaries: (wps) => tx('summaries', 'readwrite', (s) => { wps.forEach((w) => s.delete(w)); return {}; }),
   };
 })();

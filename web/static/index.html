@@ -20,8 +20,8 @@
     <section id="tab-map" class="tab active">
       <header id="live-header">
         <div class="seg" id="seg-view">
-          <button data-view="map" class="active">Map</button>
-          <button data-view="list">List</button>
+          <button data-view="map" class="active" data-i18n="seg_map">Map</button>
+          <button data-view="list" data-i18n="seg_list">List</button>
         </div>
         <button id="btn-filter" title="Filters">
           <svg viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/></svg>
@@ -31,7 +31,7 @@
 
       <div id="search-row">
         <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <input id="search-input" type="search" placeholder="GC code, place, or coordinates"
+        <input id="search-input" type="search" placeholder="GC code, place, or coordinates" data-i18n-ph="search_ph"
                autocomplete="off" autocorrect="off" autocapitalize="off" enterkeyhint="search">
         <button id="search-clear" class="hidden">✕</button>
       </div>
@@ -41,7 +41,7 @@
 
       <div id="live-list" class="hidden">
         <ul id="live-list-ul" class="list"></ul>
-        <p id="live-empty" class="empty hidden">No caches loaded here yet.<br>Pan the map to search this area.</p>
+        <p id="live-empty" class="empty hidden" data-i18n="live_empty"></p>
       </div>
 
       <div id="map-banner" class="banner hidden"></div>
@@ -59,23 +59,27 @@
         <button id="btn-locate" class="fab" title="My location">
           <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 8a4 4 0 1 0 4 4 4 4 0 0 0-4-4zm9 3h-1.07A8 8 0 0 0 13 4.07V3a1 1 0 0 0-2 0v1.07A8 8 0 0 0 4.07 11H3a1 1 0 0 0 0 2h1.07A8 8 0 0 0 11 19.93V21a1 1 0 0 0 2 0v-1.07A8 8 0 0 0 19.93 13H21a1 1 0 0 0 0-2zm-9 7a6 6 0 1 1 6-6 6 6 0 0 1-6 6z"/></svg>
         </button>
+        <button id="btn-nearest" class="fab" title="Nearest unfound cache">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 2v20h2v-8h9.5l-2-4 2-4H8V2H6z"/></svg>
+        </button>
       </div>
     </section>
 
     <!-- Saved tab -->
     <section id="tab-saved" class="tab">
-      <header class="bar"><h1>Saved</h1></header>
+      <header class="bar saved-bar"><h1 data-i18n="saved_title">Saved</h1>
+        <button id="btn-gpx" class="bar-action" data-i18n="export_gpx">Export GPX</button></header>
       <ul id="saved-list" class="list"></ul>
-      <p id="saved-empty" class="empty hidden">Nothing saved yet.<br>Open a cache and tap “Save offline”.</p>
+      <p id="saved-empty" class="empty hidden" data-i18n="saved_empty"></p>
     </section>
 
     <!-- Settings tab -->
     <section id="tab-settings" class="tab">
-      <header class="bar"><h1>Settings</h1></header>
+      <header class="bar"><h1 data-i18n="settings_title">Settings</h1></header>
       <div class="settings-body">
         <div class="card" id="status-card">Checking server…</div>
         <div class="card">
-          <label for="mapset">Map style</label>
+          <label for="mapset" data-i18n="map_style">Map style</label>
           <select id="mapset">
             <option value="outdoor" selected>Mapy outdoor</option>
             <option value="basic">Mapy basic</option>
@@ -84,24 +88,32 @@
           </select>
         </div>
         <div class="card">
-          <label for="radar-radius">Radar alert distance</label>
+          <label for="lang-select" data-i18n="language">Language</label>
+          <select id="lang-select">
+            <option value="auto">Auto</option>
+            <option value="en">English</option>
+            <option value="cs">Čeština</option>
+          </select>
+        </div>
+        <div class="card">
+          <label for="radar-radius" data-i18n="radar_dist">Radar alert distance</label>
           <select id="radar-radius">
             <option value="50">50 m</option>
             <option value="100" selected>100 m</option>
             <option value="200">200 m</option>
             <option value="500">500 m</option>
           </select>
-          <button id="btn-test-sound" class="btn secondary">Test radar sound</button>
+          <button id="btn-test-sound" class="btn secondary" data-i18n="test_sound">Test radar sound</button>
         </div>
         <div class="card">
-          <div id="pending-info">No pending logs.</div>
+          <div id="pending-info" data-i18n="no_pending">No pending logs.</div>
           <ul id="pending-list" class="plist"></ul>
-          <button id="btn-flush" class="btn secondary">Retry pending logs</button>
+          <button id="btn-flush" class="btn secondary" data-i18n="retry_pending">Retry pending logs</button>
         </div>
         <div class="card">
-          <label>Offline maps</label>
+          <label data-i18n="offline_maps">Offline maps</label>
           <button id="btn-basemap" class="btn secondary">Download Czechia base map (~60 MB)</button>
-          <button id="btn-clear-tiles" class="btn secondary">Clear cached map tiles</button>
+          <button id="btn-clear-tiles" class="btn secondary" data-i18n="clear_tiles">Clear cached map tiles</button>
         </div>
       </div>
     </section>
@@ -111,15 +123,15 @@
   <nav id="tabbar">
     <button data-tab="tab-map" class="active">
       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 14.5 9 2.5 2.5 0 0 1 12 11.5z"/></svg>
-      <span>Live</span>
+      <span data-i18n="tab_live">Live</span>
     </button>
     <button data-tab="tab-saved">
       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l9 4.5v11L12 22l-9-4.5v-11L12 2zm0 2.2L5.6 7.3 12 10.4l6.4-3.1L12 4.2zM5 9v7.2l6 3V12L5 9zm14 0l-6 3v7.2l6-3V9z"/></svg>
-      <span>Saved</span>
+      <span data-i18n="tab_saved">Saved</span>
     </button>
     <button data-tab="tab-settings">
       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.3 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6zM12 15a3 3 0 1 1 3-3 3 3 0 0 1-3 3z"/></svg>
-      <span>Settings</span>
+      <span data-i18n="tab_settings">Settings</span>
     </button>
   </nav>
 
@@ -140,27 +152,27 @@
     <div id="filter-backdrop"></div>
     <div id="filter-panel">
       <header class="sheet-header green">
-        <span>Filters</span>
-        <button id="filter-done">Done</button>
+        <span data-i18n="filters">Filters</span>
+        <button id="filter-done" data-i18n="done">Done</button>
       </header>
-      <div class="fgroup-label">Cache types</div>
+      <div class="fgroup-label" data-i18n="cache_types">Cache types</div>
       <div class="fgroup">
         <div id="filter-types" class="chips"></div>
         <div class="frow presets">
-          <button id="f-only-tradi" class="preset">Traditionals only</button>
-          <button id="f-all" class="preset">Everything</button>
+          <button id="f-only-tradi" class="preset" data-i18n="only_tradi">Traditionals only</button>
+          <button id="f-all" class="preset" data-i18n="everything">Everything</button>
         </div>
       </div>
-      <div class="fgroup-label">List filters</div>
+      <div class="fgroup-label" data-i18n="list_filters">List filters</div>
       <div class="fgroup">
-        <label class="frow toggle"><span>Hide found</span><input type="checkbox" id="f-hide-found" class="switch"></label>
-        <label class="frow toggle"><span>Hide disabled</span><input type="checkbox" id="f-hide-disabled" class="switch" checked></label>
+        <label class="frow toggle"><span data-i18n="hide_found">Hide found</span><input type="checkbox" id="f-hide-found" class="switch"></label>
+        <label class="frow toggle"><span data-i18n="hide_disabled">Hide disabled</span><input type="checkbox" id="f-hide-disabled" class="switch" checked></label>
         <div class="frow slider-row">
-          <span>Max difficulty <b id="f-maxd-val">5</b></span>
+          <span><span data-i18n="max_d">Max difficulty</span> <b id="f-maxd-val">5</b></span>
           <input type="range" id="f-maxd" min="1" max="5" step="0.5" value="5">
         </div>
         <div class="frow slider-row">
-          <span>Max terrain <b id="f-maxt-val">5</b></span>
+          <span><span data-i18n="max_t">Max terrain</span> <b id="f-maxt-val">5</b></span>
           <input type="range" id="f-maxt" min="1" max="5" step="0.5" value="5">
         </div>
       </div>
@@ -169,7 +181,7 @@
 
   <!-- Compass overlay -->
   <div id="compass" class="hidden">
-    <button id="compass-close" class="btn secondary">Close</button>
+    <button id="compass-close" class="btn secondary" data-i18n="close">Close</button>
     <h2 id="compass-name"></h2>
     <div id="compass-rose">
       <div id="compass-ring"></div>
@@ -185,10 +197,11 @@
     </div>
     <div id="compass-distance">— m</div>
     <div id="compass-sub"></div>
-    <button id="compass-mapy" class="btn">Navigate in Mapy.cz</button>
+    <button id="compass-quicklog" class="btn hidden">Found it!</button>
+    <button id="compass-mapy" class="btn secondary" data-i18n="mapy_nav">Navigate in Mapy.cz</button>
   </div>
 
-  <div id="update-bar" class="hidden">New version ready — tap to update</div>
+  <div id="update-bar" class="hidden" data-i18n="update_ready">New version ready — tap to update</div>
 
   <script src="vendor/leaflet.js"></script>
   <script src="vendor/leaflet.markercluster.js"></script>
