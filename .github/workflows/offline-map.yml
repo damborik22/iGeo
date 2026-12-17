@@ -1,0 +1,50 @@
+name: Offline map build test
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "web/server/offline_map.py"
+      - ".github/workflows/offline-map.yml"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build Czechia offline map
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -m server.offline_map out
+      - name: Inspect result
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          ls -la out
+          pip install pmtiles
+          python - <<'PY'
+          from pmtiles.reader import Reader, MmapSource
+          with open("out/cz.pmtiles", "rb") as f:
+              r = Reader(MmapSource(f))
+              h = r.header()
+              print("zooms", h["min_zoom"], "-", h["max_zoom"], "tile type", h["tile_type"])
+              print("bounds", h["min_lon_e7"] / 1e7, h["min_lat_e7"] / 1e7, h["max_lon_e7"] / 1e7, h["max_lat_e7"] / 1e7)
+              md = r.metadata()
+              print("layers", [l["id"] for l in md.get("vector_layers", [])])
+              print("basemap version", md.get("version"), md.get("planetiler:osm:osmosisreplicationtime"))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: cz-pmtiles
+          path: web/out/cz.pmtiles
+          retention-days: 7
