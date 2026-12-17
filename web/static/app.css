@@ -495,7 +495,7 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
 }
 #compass-distance { font-size: 46px; font-weight: 800; font-variant-numeric: tabular-nums; }
 #compass-sub { color: var(--muted); margin-top: 6px; text-align: center; font-size: 14px; }
-#compass-mapy, #compass-quicklog { max-width: 320px; }
+#compass-mapy, #compass-mapy-show, #compass-quicklog { max-width: 320px; }
 #compass .spacer { flex: 1; }
 
 .leaflet-control-attribution { font-size: 10px; }

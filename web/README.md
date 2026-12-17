@@ -160,6 +160,24 @@ home, on cellular, anywhere.
 4. Tap the ◎ button → allow location. Tap Navigate on a cache → allow motion
    & orientation (compass).
 
+## Offline OSM map of Czechia (optional)
+
+Besides the Mapy.com styles there is a fifth map style, **OSM offline (ČR)**:
+a vector map of the whole Czech Republic from OpenStreetMap (Protomaps
+basemap). Both kinds of maps stay available; pick one in Settings › Map style.
+
+1. Settings › *Offline OSM map* › **Prepare OSM map on server**. The server
+   (your PC) downloads the official `pmtiles` tool from GitHub and cuts
+   Czechia out of the latest daily OpenStreetMap build on
+   build.protomaps.com. It takes several minutes; the file ends up in
+   `data/cz.pmtiles`. Run it again any time to update the map data.
+2. **Download OSM map to phone**: stored in the app's storage in 4 MB
+   pieces; pausable and resumable. After that the map works with no signal.
+   Until then the style still works online, streamed from your PC.
+
+The map detail level is set by `OFFLINE_MAX_ZOOM` in `.env` (default below);
+the map stays sharp when zoomed in further.
+
 ## Development without a Pi
 
 ```bash

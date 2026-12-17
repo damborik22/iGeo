@@ -17,6 +17,7 @@ from typing import Optional
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -31,6 +32,7 @@ FAKE = os.environ.get("GC_FAKE", "") not in ("", "0", "false")
 
 from .gcbridge import GCBridge, GCError  # noqa: E402
 from .fakegc import FakeBridge  # noqa: E402
+from . import offline_map  # noqa: E402
 
 if FAKE:
     log.warning("GC_FAKE is set - serving generated data, no geocaching.com traffic")
@@ -176,6 +178,28 @@ def post_log(req: LogRequest):
     with _detail_lock:
         _detail_cache.pop(req.wp.upper(), None)
     return result
+
+
+# ---- offline OSM map of Czechia (PMTiles) ----
+
+@app.get("/api/offline")
+def offline_status():
+    return offline_map.status(DATA_DIR)
+
+
+@app.post("/api/offline/build")
+def offline_build():
+    return offline_map.start_build(DATA_DIR)
+
+
+@app.get("/offline/cz.pmtiles")
+def offline_file():
+    f = DATA_DIR / offline_map.FILE_NAME
+    if not f.exists():
+        raise HTTPException(404, detail={"code": "no_offline_map", "message": "offline map not prepared"})
+    # FileResponse serves HTTP Range requests, which PMTiles readers rely on
+    return FileResponse(f, media_type="application/octet-stream",
+                        headers={"Cache-Control": "no-store"})
 
 
 app.mount("/", StaticFiles(directory=WEB_DIR / "static", html=True), name="static")

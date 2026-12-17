@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.3';
+const APP_VERSION = '0.1.4';
 
 /* ---------------- i18n ---------------- */
 
@@ -42,6 +42,20 @@ const STR = {
     hint: 'Hint', description: 'Description', recent_logs: 'Recent logs', waypoints: 'Waypoints',
     save_offline: 'Save offline', remove_offline: 'Remove offline copy',
     open_gc: 'Open on geocaching.com ↗', offline_copy: 'offline copy',
+    osm_style: 'OSM offline (ČR)',
+    osm_title: 'Offline OSM map of Czechia', mapy_show: 'Show in Mapy.cz',
+    osm_build: 'Prepare OSM map on server', osm_rebuild: 'Update OSM map on server',
+    osm_dl: 'Download OSM map to phone (~{0} MB)', osm_dl_resume: 'Resume download to phone',
+    osm_dl_progress: 'Downloading… {0} % of {1} MB — tap to pause',
+    osm_dl_done: 'OSM map of Czechia stored on the phone — works with no signal.',
+    osm_dl_failed: 'Map download interrupted ({0}) — tap again to resume.',
+    osm_del: 'Delete OSM map from phone',
+    osm_srv_building: 'Server: building the map… {0}', osm_srv_error: 'Server: build failed – {0}',
+    osm_srv_ready: 'Server: ready ({0} MB, data from {1})', osm_srv_none: 'Server: not prepared yet',
+    osm_phone_ready: 'Phone: stored ({0} MB, data from {1}) ✓', osm_phone_partial: 'Phone: {0} % downloaded',
+    osm_phone_none: 'Phone: not downloaded', osm_newer: 'A newer map is ready on the server.',
+    osm_server_missing: 'OSM map not prepared yet – Settings › Offline maps › Prepare.',
+    osm_not_on_phone: 'OSM map is not stored on the phone and the server is unreachable.',
     updating: 'updating…', loading: 'Loading…', no_desc: 'No description stored.', compass: 'Compass',
     navigate: 'Navigate', close: 'Close', mapy_nav: 'Navigate in Mapy.cz',
     gps_waiting: 'Waiting for GPS…', bearing: 'Bearing {0}°',
@@ -111,6 +125,20 @@ const STR = {
     hint: 'Nápověda', description: 'Popis', recent_logs: 'Poslední logy', waypoints: 'Trasové body',
     save_offline: 'Uložit offline', remove_offline: 'Odebrat offline kopii',
     open_gc: 'Otevřít na geocaching.com ↗', offline_copy: 'offline kopie',
+    osm_style: 'OSM offline (ČR)',
+    osm_title: 'Offline OSM mapa ČR', mapy_show: 'Ukázat v Mapy.cz',
+    osm_build: 'Připravit OSM mapu na serveru', osm_rebuild: 'Aktualizovat OSM mapu na serveru',
+    osm_dl: 'Stáhnout OSM mapu do telefonu (~{0} MB)', osm_dl_resume: 'Pokračovat ve stahování',
+    osm_dl_progress: 'Stahuji… {0} % z {1} MB — klepni pro pozastavení',
+    osm_dl_done: 'OSM mapa ČR uložena v telefonu — funguje i bez signálu.',
+    osm_dl_failed: 'Stahování mapy přerušeno ({0}) — klepni znovu pro pokračování.',
+    osm_del: 'Smazat OSM mapu z telefonu',
+    osm_srv_building: 'Server: připravuji mapu… {0}', osm_srv_error: 'Server: příprava selhala – {0}',
+    osm_srv_ready: 'Server: připraveno ({0} MB, data z {1})', osm_srv_none: 'Server: zatím nepřipraveno',
+    osm_phone_ready: 'Telefon: uloženo ({0} MB, data z {1}) ✓', osm_phone_partial: 'Telefon: staženo {0} %',
+    osm_phone_none: 'Telefon: nestaženo', osm_newer: 'Na serveru je novější mapa.',
+    osm_server_missing: 'OSM mapa zatím není připravena – Nastavení › Offline mapy › Připravit.',
+    osm_not_on_phone: 'OSM mapa není v telefonu a server je nedostupný.',
     updating: 'aktualizuji…', loading: 'Načítám…', no_desc: 'Popis není uložen.', compass: 'Kompas',
     navigate: 'Navigace', close: 'Zavřít', mapy_nav: 'Navigovat v Mapy.cz',
     gps_waiting: 'Čekám na GPS…', bearing: 'Azimut {0}°',
@@ -341,6 +369,11 @@ function sizeDots(size) {
   return html + '</span>';
 }
 
+function mapyShowURL(target) {
+  // pin on the map, no route or navigation
+  return `https://mapy.com/fnc/v1/showmap?mapset=outdoor&center=${target.lon},${target.lat}&zoom=17&marker=true`;
+}
+
 function mapyRouteURL(target) {
   const here = herePos();
   let url = `https://mapy.com/fnc/v1/route?end=${target.lon},${target.lat}` +
@@ -352,6 +385,11 @@ function mapyRouteURL(target) {
 /* ---------------- map & pins ---------------- */
 
 function tileLayerFor(mapset, key) {
+  if (mapset === 'osm') {
+    const osm = osmLayer();
+    if (osm) return osm;
+    mapset = 'outdoor';
+  }
   if (key) {
     return L.tileLayer(
       `https://api.mapy.com/v1/maptiles/${mapset}/256/{z}/{x}/{y}?apikey=${key}`,
@@ -364,6 +402,163 @@ function tileLayerFor(mapset, key) {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
   });
+}
+
+/* ---------------- offline OSM vector map (PMTiles) ----------------
+   The server builds data/cz.pmtiles (OpenStreetMap, Protomaps schema). The
+   phone either streams it from the server with HTTP range requests, or
+   reads it from IndexedDB after "Download to phone" (fully offline). */
+
+const OFFMAP_CHUNK = window.__offmapChunk || 4 * 1024 * 1024;   // test hook only
+
+function offmapMeta() {
+  try { return JSON.parse(localStorage.getItem('offmapMeta')) || null; } catch { return null; }
+}
+function setOffmapMeta(m) {
+  if (m) localStorage.setItem('offmapMeta', JSON.stringify(m));
+  else localStorage.removeItem('offmapMeta');
+}
+function offmapLocalReady() { const m = offmapMeta(); return !!(m && m.complete); }
+
+class ChunkSource {
+  constructor(meta) { this.meta = meta; this.blobs = new Map(); }
+  getKey() { return `cz-local-${this.meta.version}`; }
+  async chunk(i) {
+    if (this.blobs.has(i)) return this.blobs.get(i);
+    const b = await DB.getChunk(i);
+    if (!b) throw new Error('offline map chunk missing');
+    this.blobs.set(i, b);
+    if (this.blobs.size > 64) this.blobs.delete(this.blobs.keys().next().value);
+    return b;
+  }
+  async getBytes(offset, length) {
+    const out = new Uint8Array(length);
+    let pos = 0;
+    while (pos < length) {
+      const abs = offset + pos;
+      const i = Math.floor(abs / OFFMAP_CHUNK);
+      const within = abs - i * OFFMAP_CHUNK;
+      const take = Math.min(OFFMAP_CHUNK - within, length - pos);
+      const buf = await (await this.chunk(i)).slice(within, within + take).arrayBuffer();
+      out.set(new Uint8Array(buf), pos);
+      pos += buf.byteLength;
+      if (!buf.byteLength) break;   // past end of file
+    }
+    return { data: out.buffer };
+  }
+}
+
+function osmLayer() {
+  if (typeof protomapsL === 'undefined' || typeof pmtiles === 'undefined') return null;
+  const meta = offmapMeta();
+  const local = meta && meta.complete;
+  return protomapsL.leafletLayer({
+    // a local copy is read through the PMTiles reader straight from IndexedDB
+    url: local ? new pmtiles.PMTiles(new ChunkSource(meta)) : '/offline/cz.pmtiles',
+    maxZoom: 19,
+    flavor: 'light',
+    lang: LANG === 'cs' ? 'cs' : 'en',
+    maxDataZoom: (meta && meta.maxZoom) || 15,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> · <a href="https://protomaps.com" target="_blank">Protomaps</a>',
+  });
+}
+
+const offDl = { running: false, cancel: false };
+
+async function downloadOfflineMap() {
+  if (offDl.running) { offDl.cancel = true; return; }
+  let st;
+  try { st = await api('/api/offline', {}, 8000); } catch (e) {
+    showBanner(T('server_unreachable', e.message), 4000); return;
+  }
+  if (!st.ready) { showBanner(T('osm_server_missing'), 4000); return; }
+  let meta = offmapMeta();
+  if (!meta || meta.version !== st.version || meta.size !== st.size) {
+    await DB.clearChunks();               // new or changed file: start over
+    meta = { version: st.version, size: st.size, maxZoom: st.maxZoom, builtAt: st.builtAt, complete: false };
+    setOffmapMeta(meta);
+  }
+  try { await navigator.storage?.persist?.(); } catch { /* best effort */ }
+  const total = Math.ceil(st.size / OFFMAP_CHUNK);
+  const have = new Set((await DB.chunkKeys()) || []);
+  offDl.running = true; offDl.cancel = false;
+  const btn = $('btn-osm-dl');
+  let failed = null;
+  try {
+    for (let i = 0; i < total && !offDl.cancel; i++) {
+      if (have.has(i)) continue;          // resume where we left off
+      const from = i * OFFMAP_CHUNK;
+      const to = Math.min(st.size, from + OFFMAP_CHUNK) - 1;
+      const res = await fetch('/offline/cz.pmtiles', { headers: { Range: `bytes=${from}-${to}` } });
+      if (res.status !== 206 && !(res.status === 200 && total === 1)) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      if (blob.size !== to - from + 1) throw new Error('short read');
+      await DB.putChunk(i, blob);
+      have.add(i);
+      btn.textContent = T('osm_dl_progress', Math.round((have.size / total) * 100),
+        Math.round(st.size / 1e6));
+    }
+  } catch (e) { failed = e.message; }
+  offDl.running = false;
+  if (!failed && !offDl.cancel && have.size >= total) {
+    meta.complete = true; setOffmapMeta(meta);
+    showBanner(T('osm_dl_done'), 4000);
+    if (state.mapset === 'osm') reloadBaseLayer();
+  } else if (failed) {
+    showBanner(T('osm_dl_failed', failed), 5000);
+  }
+  refreshOsmStatus();
+}
+
+async function deleteOfflineMap() {
+  await DB.clearChunks();
+  setOffmapMeta(null);
+  if (state.mapset === 'osm') reloadBaseLayer();
+  refreshOsmStatus();
+}
+
+function reloadBaseLayer() {
+  if (state.tileLayer) state.map.removeLayer(state.tileLayer);
+  state.tileLayer = tileLayerFor(state.mapset, state.config.mapyApiKey).addTo(state.map);
+  state.tileLayer.bringToBack?.();
+}
+
+let osmPoll = null;
+async function refreshOsmStatus() {
+  const meta = offmapMeta();
+  const have = ((await DB.chunkKeys()) || []).length;
+  let st = null;
+  try { st = await api('/api/offline', {}, 5000); } catch { /* offline */ }
+  const lines = [];
+  if (st) {
+    if (st.state === 'building') lines.push(T('osm_srv_building', st.message || ''));
+    else if (st.state === 'error') lines.push(T('osm_srv_error', esc(st.message)));
+    else if (st.ready) lines.push(T('osm_srv_ready', Math.round(st.size / 1e6), st.builtAt));
+    else lines.push(T('osm_srv_none'));
+  }
+  if (meta && meta.complete) lines.push(T('osm_phone_ready', Math.round(meta.size / 1e6), meta.builtAt));
+  else if (meta && have) lines.push(T('osm_phone_partial', Math.round((have * OFFMAP_CHUNK * 100) / meta.size)));
+  else lines.push(T('osm_phone_none'));
+  if (meta && meta.complete && st && st.ready && st.version !== meta.version) lines.push(T('osm_newer'));
+  $('osm-status').innerHTML = lines.join('<br>');
+
+  $('btn-osm-build').classList.toggle('hidden', !st || st.state === 'building');
+  $('btn-osm-build').textContent = st && st.ready ? T('osm_rebuild') : T('osm_build');
+  $('btn-osm-dl').classList.toggle('hidden', !st || !st.ready || (meta && meta.complete && st.version === meta.version));
+  if (!offDl.running) $('btn-osm-dl').textContent = meta && have && !meta.complete ? T('osm_dl_resume') : T('osm_dl', st && st.ready ? Math.round(st.size / 1e6) : '?');
+  $('btn-osm-del').classList.toggle('hidden', !(meta || have));
+
+  clearTimeout(osmPoll);
+  if (st && st.state === 'building' && $('tab-settings').classList.contains('active')) {
+    osmPoll = setTimeout(refreshOsmStatus, 5000);
+  }
+}
+
+async function buildOfflineMapOnServer() {
+  try { await api('/api/offline/build', { method: 'POST' }, 10000); } catch (e) {
+    showBanner(T('server_unreachable', e.message), 4000);
+  }
+  refreshOsmStatus();
 }
 
 const PIN_PATH = 'M14 1C7 1 1.5 6.6 1.5 13.5 1.5 23 14 37 14 37s12.5-14 12.5-23.5C26.5 6.6 21 1 14 1z';
@@ -421,13 +616,13 @@ function calloutHTML(c) {
 
 function initMap() {
   const last = JSON.parse(localStorage.getItem('lastView') || 'null');
-  state.map = L.map('map', { zoomControl: false })
+  state.map = L.map('map', { zoomControl: false, maxZoom: 19 })
     .setView(last ? [last.lat, last.lon] : [50.083, 14.417], last ? last.z : 14);
 
   state.tileLayer = tileLayerFor(state.mapset, state.config.mapyApiKey).addTo(state.map);
   if (!state.config.mapyApiKey) {
     showBanner(T('no_key_osm'), 6000);
-    $('mapset').disabled = true;
+    $('mapset').querySelectorAll('option:not([value="osm"])').forEach((o) => { o.disabled = true; });
   }
 
   state.cluster = L.markerClusterGroup({
@@ -1113,6 +1308,7 @@ const ICONS = {
   pen: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.2V21h3.8L17.9 9.9l-3.8-3.8L3 17.2zM20.7 7.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8 1.8-1.8z"/></svg>',
   flag: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 2v20h2v-8h10l-2.5-4L18 6H8V2H6z"/></svg>',
   compass: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm4.5 5.5-2.6 6.4-6.4 2.6 2.6-6.4 6.4-2.6z"/></svg>',
+  mapShow: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15 4 9 6 3 4v16l6 2 6-2 6 2V6l-6-2zm-1 2.2v12.3l-4 1.3V7.5l4-1.3zM5 6.8l3 1v12.3l-3-1V6.8zm11 11.4V5.9l3 1v12.3l-3-1z"/></svg>',
   logs: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 5h16v2H4V5zm0 4h16v2H4V9zm0 4h10v2H4v-2zm0 4h10v2H4v-2z"/></svg>',
   mapy: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 14.5 9 2.5 2.5 0 0 1 12 11.5z"/></svg>',
 };
@@ -1150,7 +1346,8 @@ function renderDetail(d, flags) {
     <div class="dactions">
       <button class="btn" id="d-log-btn">${T('log_geocache')}</button>
       <button class="btn secondary round" id="d-compass" title="${T('compass')}">${ICONS.compass}</button>
-      <button class="btn secondary round" id="d-mapy" title="Navigate in Mapy.cz">${ICONS.mapy}</button>
+      <button class="btn secondary round" id="d-mapy" title="${T('mapy_nav')}">${ICONS.mapy}</button>
+      <button class="btn secondary round" id="d-mapy-show" title="${T('mapy_show')}">${ICONS.mapShow}</button>
     </div>
 
     <div class="drows">
@@ -1225,6 +1422,7 @@ function renderDetail(d, flags) {
     openCompass({ name: d.name, lat: d.lat, lon: d.lon });
   };
   $('d-mapy').onclick = () => window.open(mapyRouteURL({ lat: d.lat, lon: d.lon }), '_blank');
+  $('d-mapy-show').onclick = () => window.open(mapyShowURL({ lat: d.lat, lon: d.lon }), '_blank');
 
   el.querySelectorAll('.wp-nav').forEach((btn) => {
     btn.onclick = () => {
@@ -1487,7 +1685,7 @@ function tileURLsFor(bounds, fromZ, toZ) {
     const b = tileXY(bounds.getSouth(), bounds.getEast(), z);
     for (let x = a.x; x <= b.x; x++) {
       for (let y = a.y; y <= b.y; y++) {
-        urls.push(`https://api.mapy.com/v1/maptiles/${state.mapset}/256/${z}/${x}/${y}?apikey=${key}`);
+        urls.push(`https://api.mapy.com/v1/maptiles/${state.mapset === 'osm' ? 'outdoor' : state.mapset}/256/${z}/${x}/${y}?apikey=${key}`);
       }
     }
   }
@@ -1639,6 +1837,7 @@ function openCompass(target) {
     window.addEventListener('deviceorientation', onOrientation);
   }
   $('compass-mapy').onclick = () => window.open(mapyRouteURL(target), '_blank');
+  $('compass-mapy-show').onclick = () => window.open(mapyShowURL(target), '_blank');
 
   const quick = $('compass-quicklog');
   quick.classList.toggle('hidden', !target.wp);
@@ -1851,7 +2050,7 @@ function initTabs() {
       btn.classList.add('active');
       $(btn.dataset.tab).classList.add('active');
       if (btn.dataset.tab === 'tab-saved') refreshSaved();
-      if (btn.dataset.tab === 'tab-settings') { refreshStatus(); refreshPendingInfo(); }
+      if (btn.dataset.tab === 'tab-settings') { refreshStatus(); refreshPendingInfo(); refreshOsmStatus(); }
       if (btn.dataset.tab === 'tab-map' && state.view === 'map') {
         setTimeout(() => state.map.invalidateSize(), 60);
       }
@@ -1908,6 +2107,10 @@ async function boot() {
   $('mapset').onchange = (e) => {
     state.mapset = e.target.value;
     localStorage.setItem('mapset', state.mapset);
+    if (state.mapset === 'osm' && !offmapLocalReady()) {
+      api('/api/offline', {}, 5000).then((st) => { if (!st.ready) showBanner(T('osm_server_missing'), 4500); })
+        .catch(() => showBanner(T('osm_not_on_phone'), 4500));
+    }
     state.map.removeLayer(state.tileLayer);
     state.tileLayer = tileLayerFor(state.mapset, state.config.mapyApiKey).addTo(state.map);
   };
@@ -1919,6 +2122,9 @@ async function boot() {
   $('btn-test-sound').onclick = () => { initAudio(); radarBeep(); };
   $('btn-flush').onclick = flushPending;
   $('btn-basemap').onclick = downloadBaseMap;
+  $('btn-osm-dl').onclick = downloadOfflineMap;
+  $('btn-osm-del').onclick = deleteOfflineMap;
+  $('btn-osm-build').onclick = buildOfflineMapOnServer;
   refreshBaseMapButton();
   $('btn-clear-tiles').onclick = () => {
     if (navigator.serviceWorker.controller) {

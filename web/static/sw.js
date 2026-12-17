@@ -1,7 +1,7 @@
 /* Service worker: offline app shell + opportunistic map-tile cache.
  * Bump VERSION whenever any shell file changes.
  */
-const VERSION = 'v18';
+const VERSION = 'v19';
 const SHELL_CACHE = `shell-${VERSION}`;
 const TILE_CACHE = 'tiles';
 const TILE_LIMIT = 12000;
@@ -15,6 +15,8 @@ const SHELL = [
   'vendor/leaflet.js',
   'vendor/leaflet.css',
   'vendor/leaflet.markercluster.js',
+  'vendor/pmtiles.js',
+  'vendor/protomaps-leaflet.js',
   'vendor/MarkerCluster.css',
   'manifest.webmanifest',
   'icons/icon-192.png',
@@ -57,6 +59,8 @@ self.addEventListener('fetch', (e) => {
 
   // API: network only – the app handles failures (offline copies, log queue)
   if (url.origin === location.origin && url.pathname.startsWith('/api/')) return;
+  // offline map file: range requests straight to the server (stored in IndexedDB, not here)
+  if (url.origin === location.origin && url.pathname.startsWith('/offline/')) return;
 
   // map tiles + log photos: cache-first so visited content works offline
   if (url.hostname === 'api.mapy.com' || url.hostname === 'tile.openstreetmap.org'

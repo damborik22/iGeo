@@ -85,6 +85,7 @@
             <option value="basic">Mapy basic</option>
             <option value="aerial">Mapy aerial</option>
             <option value="winter">Mapy winter</option>
+            <option value="osm" data-i18n="osm_style">OSM offline (ČR)</option>
           </select>
         </div>
         <div class="card">
@@ -114,6 +115,13 @@
           <label data-i18n="offline_maps">Offline maps</label>
           <button id="btn-basemap" class="btn secondary">Download Czechia base map (~60 MB)</button>
           <button id="btn-clear-tiles" class="btn secondary" data-i18n="clear_tiles">Clear cached map tiles</button>
+        </div>
+        <div class="card">
+          <label data-i18n="osm_title">Offline OSM map of Czechia</label>
+          <div id="osm-status" class="note"></div>
+          <button id="btn-osm-build" class="btn secondary hidden">Prepare OSM map on server</button>
+          <button id="btn-osm-dl" class="btn secondary hidden">Download OSM map to phone</button>
+          <button id="btn-osm-del" class="btn secondary hidden" data-i18n="osm_del">Delete OSM map from phone</button>
         </div>
       </div>
     </section>
@@ -199,12 +207,15 @@
     <div id="compass-sub"></div>
     <button id="compass-quicklog" class="btn hidden">Found it!</button>
     <button id="compass-mapy" class="btn secondary" data-i18n="mapy_nav">Navigate in Mapy.cz</button>
+    <button id="compass-mapy-show" class="btn secondary" data-i18n="mapy_show">Show in Mapy.cz</button>
   </div>
 
   <div id="update-bar" class="hidden" data-i18n="update_ready">New version ready — tap to update</div>
 
   <script src="vendor/leaflet.js"></script>
   <script src="vendor/leaflet.markercluster.js"></script>
+  <script src="vendor/pmtiles.js"></script>
+  <script src="vendor/protomaps-leaflet.js"></script>
   <script src="db.js"></script>
   <script src="app.js"></script>
 </body>
