@@ -9,41 +9,34 @@ on:
 
 jobs:
   build:
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, zoom: "13", notoken: "1" }
-          - { os: windows-latest, zoom: "13", notoken: "1" }
-          - { os: ubuntu-latest, zoom: "14" }
+          - { os: ubuntu-latest, zoom: "13", noapi: "" }
+          - { os: ubuntu-latest, zoom: "13", noapi: "1" }
+          - { os: windows-latest, zoom: "13", noapi: "1" }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: web
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PMTILES_NO_API: ${{ matrix.noapi }}
+      OFFLINE_MAX_ZOOM: ${{ matrix.zoom }}
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build Czechia offline map
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PMTILES_NO_API: ${{ matrix.notoken }}
-          OFFLINE_MAX_ZOOM: ${{ matrix.zoom }}
+      - name: Get pmtiles tool
+        timeout-minutes: 5
+        run: python -c "import logging;logging.basicConfig(level=logging.INFO);from pathlib import Path;from server import offline_map as m;print(m.ensure_cli(Path('out/bin')))"
+      - name: Find planet build
+        timeout-minutes: 5
+        run: python -c "from server import offline_map as m;print(m.latest_planet_url())"
+      - name: Extract Czechia
+        timeout-minutes: 30
         run: python -m server.offline_map out
-      - name: Inspect result
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          ls -la out
-          pip install pmtiles
-          python - <<'PY'
-          from pmtiles.reader import Reader, MmapSource
-          with open("out/cz.pmtiles", "rb") as f:
-              r = Reader(MmapSource(f))
-              h = r.header()
-              print("zooms", h["min_zoom"], "-", h["max_zoom"], "tile type", h["tile_type"])
-              print("bounds", h["min_lon_e7"] / 1e7, h["min_lat_e7"] / 1e7, h["max_lon_e7"] / 1e7, h["max_lat_e7"] / 1e7)
-              md = r.metadata()
-              print("layers", [l["id"] for l in md.get("vector_layers", [])])
-              print("basemap version", md.get("version"), md.get("planetiler:osm:osmosisreplicationtime"))
-          PY
