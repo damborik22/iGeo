@@ -54,21 +54,57 @@ def _asset_matches(name):
     return "x86_64" in n or "amd64" in n
 
 
+def _release_assets():
+    """[(name, url)] of the latest go-pmtiles release. Uses the GitHub API
+    (with GITHUB_TOKEN if set); if that is rate-limited, falls back to the
+    public releases page, which has no API limit."""
+    headers = dict(UA)
+    if os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
+    try:
+        if os.environ.get("PMTILES_NO_API"):          # test hook: force the fallback
+            raise RuntimeError("API skipped")
+        req = urllib.request.Request(
+            "https://api.github.com/repos/protomaps/go-pmtiles/releases/latest", headers=headers)
+        with urllib.request.urlopen(req, timeout=60) as r:
+            rel = json.loads(r.read())
+        return [(a["name"], a["browser_download_url"]) for a in rel.get("assets", [])]
+    except Exception as e:  # noqa: BLE001
+        log.warning("GitHub API unavailable (%s), using the releases page", e)
+    req = urllib.request.Request("https://github.com/protomaps/go-pmtiles/releases/latest", headers=UA)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        tag = r.geturl().rstrip("/").rsplit("/", 1)[-1]          # e.g. v1.31.2
+    ver = tag.lstrip("v")
+    base = f"https://github.com/protomaps/go-pmtiles/releases/download/{tag}"
+    names = []
+    for osname in ("Windows", "Linux", "Darwin"):
+        for arch in ("x86_64", "arm64"):
+            for ext in (".zip", ".tar.gz"):
+                for sep in ("_", "-"):
+                    names.append(f"go-pmtiles{sep}{ver}_{osname}_{arch}{ext}")
+    return [(n, f"{base}/{n}") for n in names]
+
+
 def ensure_cli(bin_dir: Path) -> Path:
     exe = bin_dir / ("pmtiles.exe" if platform.system() == "Windows" else "pmtiles")
     if exe.exists():
         return exe
     bin_dir.mkdir(parents=True, exist_ok=True)
-    rel = json.loads(_get("https://api.github.com/repos/protomaps/go-pmtiles/releases/latest"))
-    assets = [a for a in rel.get("assets", []) if _asset_matches(a["name"])
-              and a["name"].endswith((".zip", ".tar.gz"))]
-    if not assets:
+    candidates = [(n, u) for n, u in _release_assets()
+                  if _asset_matches(n) and n.endswith((".zip", ".tar.gz"))]
+    blob = name = None
+    for n, u in candidates:               # releases-page names are guesses: try each
+        try:
+            blob = _get(u, timeout=300)
+            name = n
+            break
+        except Exception:  # noqa: BLE001
+            continue
+    if blob is None:
         raise RuntimeError(f"No pmtiles CLI build for {platform.system()} {platform.machine()}")
-    asset = assets[0]
-    log.info("Downloading %s", asset["name"])
-    blob = _get(asset["browser_download_url"], timeout=300)
+    log.info("Downloaded %s", name)
     want = exe.name
-    if asset["name"].endswith(".zip"):
+    if name.endswith(".zip"):
         with zipfile.ZipFile(io.BytesIO(blob)) as z:
             member = next(m for m in z.namelist() if m.split("/")[-1] == want)
             exe.write_bytes(z.read(member))

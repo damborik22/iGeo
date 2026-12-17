@@ -13,9 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, zoom: "13" }
+          - { os: ubuntu-latest, zoom: "13", notoken: "1" }
+          - { os: windows-latest, zoom: "13", notoken: "1" }
           - { os: ubuntu-latest, zoom: "14" }
-          - { os: windows-latest, zoom: "13" }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -28,6 +28,7 @@ jobs:
       - name: Build Czechia offline map
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PMTILES_NO_API: ${{ matrix.notoken }}
           OFFLINE_MAX_ZOOM: ${{ matrix.zoom }}
         run: python -m server.offline_map out
       - name: Inspect result
