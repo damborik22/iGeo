@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, zoom: "13", noapi: "" }
           - { os: ubuntu-latest, zoom: "13", noapi: "1" }
+          - { os: windows-latest, zoom: "13", noapi: "" }
           - { os: windows-latest, zoom: "13", noapi: "1" }
     runs-on: ${{ matrix.os }}
     defaults:

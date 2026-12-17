@@ -28,7 +28,7 @@ from pathlib import Path
 log = logging.getLogger("offline_map")
 
 CZ_BBOX = "12.09,48.55,18.87,51.06"
-MAX_ZOOM = int(os.environ.get("OFFLINE_MAX_ZOOM", "15"))
+MAX_ZOOM = int(os.environ.get("OFFLINE_MAX_ZOOM", "13"))   # 13 ≈ 470 MB, 14 ≈ 880 MB
 FILE_NAME = "cz.pmtiles"
 UA = {"User-Agent": "cgeo-web offline map builder"}
 
@@ -148,12 +148,17 @@ def build(out_dir: Path, on_progress=None) -> Path:
         tmp.unlink()
     cmd = [str(cli), "extract", src, str(tmp), f"--bbox={CZ_BBOX}", f"--maxzoom={MAX_ZOOM}"]
     log.info("Running: %s", " ".join(cmd))
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    while proc.poll() is None:
-        if on_progress and tmp.exists():
-            on_progress(tmp.stat().st_size)
-        time.sleep(2)
-    output = proc.stdout.read() if proc.stdout else ""
+    # Output goes to a log file, NOT a pipe: the tool prints a progress bar,
+    # and an unread pipe fills up (4 KB on Windows) and deadlocks the build.
+    log_path = out_dir / "offline_build.log"
+    with open(log_path, "w", encoding="utf-8", errors="replace") as logf:
+        proc = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL)
+        while proc.poll() is None:
+            if on_progress and tmp.exists():
+                on_progress(tmp.stat().st_size)
+            time.sleep(2)
+    output = log_path.read_text(encoding="utf-8", errors="replace")
     if proc.returncode != 0 or not tmp.exists():
         raise RuntimeError(f"pmtiles extract failed ({proc.returncode}): {output[-400:]}")
     os.replace(tmp, final)
