@@ -1,7 +1,7 @@
 /* Service worker: offline app shell + opportunistic map-tile cache.
  * Bump VERSION whenever any shell file changes.
  */
-const VERSION = 'v17';
+const VERSION = 'v18';
 const SHELL_CACHE = `shell-${VERSION}`;
 const TILE_CACHE = 'tiles';
 const TILE_LIMIT = 12000;
@@ -38,6 +38,8 @@ self.addEventListener('message', (e) => {
   if (e.data && e.data.type === 'clear-tiles') caches.delete(TILE_CACHE);
 });
 
+let putsSinceTrim = 0;
+
 async function trimTiles() {
   const cache = await caches.open(TILE_CACHE);
   const keys = await cache.keys();
@@ -66,8 +68,8 @@ self.addEventListener('fetch', (e) => {
       const res = await fetch(e.request);
       if (res.ok || res.type === 'opaque') {
         cache.put(e.request, res.clone());
-        e.waitUntil ? null : null;
-        trimTiles();
+        // listing the whole cache is O(n): only check the size every 200 puts
+        if (++putsSinceTrim >= 200) { putsSinceTrim = 0; trimTiles(); }
       }
       return res;
     })());

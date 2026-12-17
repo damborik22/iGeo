@@ -294,6 +294,7 @@ class GCBridge:
         self._gc = None
         self._find_count = None
         self._find_count_ts = 0.0
+        self._logbook_tokens = {}  # wp -> token captured from the last detail load
 
     # -- session handling ---------------------------------------------------
 
@@ -431,6 +432,10 @@ class GCBridge:
                 raise _rate_limit_error(e) from e
             except errors.LoadError as e:
                 raise GCError(502, "load_failed", f"Could not load {wp}: {e}") from e
+            try:
+                self._logbook_tokens[wp.upper()] = cache._logbook_token
+            except Exception:  # noqa: BLE001 - token is an optimisation only
+                pass
             return _detail_dict(cache)
 
         return self._call(run)
@@ -439,9 +444,27 @@ class GCBridge:
         def run(gc):
             try:
                 cache = gc.get_cache(wp.upper())
-                # raw logbook page instead of pycaching's Log objects so the
-                # attached photos (Images) are available too
-                page = cache._logbook_get_page(0, min(limit, 100))
+                # Reuse the token from the detail load: without it pycaching
+                # re-downloads the whole cache page just to read the token.
+                token = self._logbook_tokens.get(wp.upper())
+                page = None
+                if token:
+                    cache._logbook_token = token
+                    try:
+                        page = cache._logbook_get_page(0, min(limit, 100))
+                    except errors.TooManyRequestsError:
+                        raise
+                    except Exception:  # noqa: BLE001 - stale token: fall back
+                        self._logbook_tokens.pop(wp.upper(), None)
+                        cache = gc.get_cache(wp.upper())
+                if page is None:
+                    # raw logbook page instead of pycaching's Log objects so the
+                    # attached photos (Images) are available too
+                    page = cache._logbook_get_page(0, min(limit, 100))
+                    try:
+                        self._logbook_tokens[wp.upper()] = cache._logbook_token
+                    except Exception:  # noqa: BLE001
+                        pass
                 logs = []
                 for ld in page[:limit]:
                     logs.append(_raw_log_dict(ld))

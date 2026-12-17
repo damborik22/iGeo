@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.2';
+const APP_VERSION = '0.1.3';
 
 /* ---------------- i18n ---------------- */
 
@@ -42,7 +42,7 @@ const STR = {
     hint: 'Hint', description: 'Description', recent_logs: 'Recent logs', waypoints: 'Waypoints',
     save_offline: 'Save offline', remove_offline: 'Remove offline copy',
     open_gc: 'Open on geocaching.com ↗', offline_copy: 'offline copy',
-    loading: 'Loading…', no_desc: 'No description stored.', compass: 'Compass',
+    updating: 'updating…', loading: 'Loading…', no_desc: 'No description stored.', compass: 'Compass',
     navigate: 'Navigate', close: 'Close', mapy_nav: 'Navigate in Mapy.cz',
     gps_waiting: 'Waiting for GPS…', bearing: 'Bearing {0}°',
     no_compass_note: ' · no compass, arrow relative to north',
@@ -111,7 +111,7 @@ const STR = {
     hint: 'Nápověda', description: 'Popis', recent_logs: 'Poslední logy', waypoints: 'Trasové body',
     save_offline: 'Uložit offline', remove_offline: 'Odebrat offline kopii',
     open_gc: 'Otevřít na geocaching.com ↗', offline_copy: 'offline kopie',
-    loading: 'Načítám…', no_desc: 'Popis není uložen.', compass: 'Kompas',
+    updating: 'aktualizuji…', loading: 'Načítám…', no_desc: 'Popis není uložen.', compass: 'Kompas',
     navigate: 'Navigace', close: 'Zavřít', mapy_nav: 'Navigovat v Mapy.cz',
     gps_waiting: 'Čekám na GPS…', bearing: 'Azimut {0}°',
     no_compass_note: ' · bez kompasu, šipka vůči severu',
@@ -515,6 +515,7 @@ function setLive(on, quiet) {
   }
   if (on) {
     state.lastBboxKey = '';
+    state.covered = [];
     scheduleSearch();
   } else {
     clearTimeout(state.searchTimer);
@@ -531,6 +532,10 @@ async function runSearch() {
   const key = [b.getNorth(), b.getEast(), b.getSouth(), b.getWest()]
     .map((v) => v.toFixed(4)).join(',');
   if (key === state.lastBboxKey) return;
+  // already covered by a recent complete search? then no request at all
+  const now = Date.now();
+  state.covered = (state.covered || []).filter((c) => now - c.t < 10 * 60 * 1000);
+  if (state.covered.some((c) => c.b.contains(b))) return;
   state.lastBboxKey = key;
 
   $('search-spinner').classList.remove('hidden');
@@ -539,6 +544,11 @@ async function runSearch() {
       `&sw_lat=${b.getSouth()}&sw_lon=${b.getWest()}&limit=200`);
     ingestCaches(data.caches);
     if (data.rateLimited) showBanner(T('rate_limited_some'), 4000);
+    // complete (not truncated, not throttled) result: remember the box as covered
+    if (!data.rateLimited && data.caches.length < 200) {
+      state.covered.push({ b: L.latLngBounds(b.getSouthWest(), b.getNorthEast()), t: now });
+      if (state.covered.length > 30) state.covered.shift();
+    }
   } catch (e) {
     state.lastBboxKey = '';
     showBanner(T('search_failed', e.message), 4000);
@@ -583,29 +593,40 @@ async function restoreSummaries() {
   } catch { /* first run */ }
 }
 
+function pinSig(c) {
+  return `${c.type}|${c.found ? 1 : 0}|${c.dnf ? 1 : 0}|${c.status || ''}`;
+}
+
 function applyFilters() {
   for (const [wp, c] of state.cacheData) {
     const show = matchesFilter(c);
     const existing = state.markers.get(wp);
     if (show && !existing) {
       const m = L.marker([c.lat, c.lon], { icon: pinIcon(c) })
-        .bindPopup(calloutHTML(c), { className: 'callout', closeButton: false, maxWidth: 300 });
+        // callout built lazily on open: always current, and no per-pan cost
+        .bindPopup(() => calloutHTML(state.cacheData.get(wp) || c),
+          { className: 'callout', closeButton: false, maxWidth: 300 });
+      m._sig = pinSig(c);
+      m._ll = `${c.lat},${c.lon}`;
       state.cluster.addLayer(m);
       state.markers.set(wp, m);
     } else if (show && existing) {
-      existing.setLatLng([c.lat, c.lon]);
-      existing.setIcon(pinIcon(c));
-      existing.setPopupContent(calloutHTML(c));
+      // only touch markers whose data actually changed
+      const sig = pinSig(c);
+      if (existing._sig !== sig) { existing.setIcon(pinIcon(c)); existing._sig = sig; }
+      const ll = `${c.lat},${c.lon}`;
+      if (existing._ll !== ll) { existing.setLatLng([c.lat, c.lon]); existing._ll = ll; }
     } else if (!show && existing) {
       state.cluster.removeLayer(existing);
       state.markers.delete(wp);
     }
   }
   // cap memory: drop offscreen-and-old data when it grows huge
-  if (state.cacheData.size > 1500) {
+  // (must stay above SUMMARY_LIMIT, or restored map memory gets thrown away)
+  if (state.cacheData.size > 6000) {
     const b = state.map.getBounds();
     for (const [wp, c] of state.cacheData) {
-      if (state.cacheData.size <= 800) break;
+      if (state.cacheData.size <= 4500) break;
       if (!b.contains([c.lat, c.lon])) {
         const m = state.markers.get(wp);
         if (m) { state.cluster.removeLayer(m); state.markers.delete(wp); }
@@ -1010,26 +1031,52 @@ async function notifyLocal(c, dist) {
 /* ---------------- detail sheet ---------------- */
 
 async function openDetail(wp, isRetry) {
-  openSheet(wp, `<p class="note" style="padding:16px">${T('loading')}</p>`);
-  let detail = null;
-  let offline = false;
+  const known = state.cacheData.get(wp);
+  const stored = await DB.getCache(wp);
+  const saved = !!stored;
+  // Show what we already have immediately (offline copy, or the map summary),
+  // then refresh from the server in the background.
+  const quick = stored || (known && { ...known, url: `https://www.geocaching.com/geocache/${wp}` });
+  if (quick) {
+    openSheet(wp, '');
+    renderDetail(quick, { offline: !!stored, saved, partial: true });
+  } else {
+    openSheet(wp, `<p class="note" style="padding:16px">${T('loading')}</p>`);
+  }
+
+  let detail;
   try {
     detail = await api(`/api/cache/${wp}`);
   } catch (e) {
-    detail = await DB.getCache(wp);
-    offline = true;
-    if (!detail) {
-      if (e.status === 429 && !isRetry) return rateLimitRetry(wp, e.retryAfter || 30);
-      $('sheet-content').innerHTML =
-        `<p class="error-text" style="padding:16px">${esc(T('could_not_load', wp, e.message))}</p>`;
+    if (quick) {                       // keep showing what we have
+      const el = $('d-updating');
+      if (el) el.textContent = stored ? ` · ${T('offline_copy')}` : '';
       return;
     }
+    if (e.status === 429 && !isRetry) return rateLimitRetry(wp, e.retryAfter || 30);
+    $('sheet-content').innerHTML =
+      `<p class="error-text" style="padding:16px">${esc(T('could_not_load', wp, e.message))}</p>`;
+    return;
   }
+  // user closed the sheet or opened another cache meanwhile
+  if ($('sheet').classList.contains('hidden') || $('sheet-code').textContent !== wp) return;
   // The cache page does not expose found status reliably; the search result does.
-  const known = state.cacheData.get(wp);
   if (detail.found == null && known) detail.found = known.found;
-  const saved = !!(await DB.getCache(wp));
-  renderDetail(detail, { offline, saved });
+  if (stored && stored.recentLogs && !detail.recentLogs) detail.recentLogs = stored.recentLogs;
+  if (stored) DB.saveCache(detail).catch(() => {});   // keep the offline copy fresh
+  rerenderDetailPreservingUI(detail, { offline: false, saved });
+}
+
+function rerenderDetailPreservingUI(d, flags) {
+  const open = [...document.querySelectorAll('#sheet-content .drow.open')].map((r) => r.id);
+  const form = $('log-text') ? {
+    type: logFormType, text: $('log-text').value, date: $('log-date').value,
+  } : null;
+  const scroll = $('sheet-panel').scrollTop;
+  renderDetail(d, flags);
+  open.forEach((id) => { const r = $(id); if (r) r.click(); });
+  if (form) toggleLogForm(d, form);
+  $('sheet-panel').scrollTop = scroll;
 }
 
 async function rateLimitRetry(wp, wait) {
@@ -1085,6 +1132,7 @@ function renderDetail(d, flags) {
       </div>
       <div class="placed">${T('placed_by')} <b>${esc(d.author || '?')}</b>${d.hidden ? ` ${T('on_date')} ${esc(d.hidden)}` : ''}
         ${flags.offline ? ` · <b>${T('offline_copy')}</b>` : ''}
+        <span id="d-updating">${flags.partial ? ` · ${T('updating')}` : ''}</span>
         ${d.status && d.status !== 'enabled' ? ` · ⚠ ${esc(d.status)}` : ''}</div>
       <div class="drates">
         <div><div class="lab">${T('difficulty')}</div>${ratingDots(d.difficulty)}</div>
@@ -1188,6 +1236,8 @@ function renderDetail(d, flags) {
   });
 
   $('d-save').onclick = async () => {
+    // never store the quick preview: it lacks hint/description/waypoints
+    if (flags.partial && !flags.saved) return;
     if (flags.saved) { await DB.deleteCache(d.wp); flags.saved = false; }
     else { await DB.saveCache(d); flags.saved = true; }
     renderDetail(d, flags);
