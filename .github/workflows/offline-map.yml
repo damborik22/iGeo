@@ -12,7 +12,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - { os: ubuntu-latest, zoom: "13" }
+          - { os: ubuntu-latest, zoom: "14" }
+          - { os: windows-latest, zoom: "13" }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -25,6 +28,7 @@ jobs:
       - name: Build Czechia offline map
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OFFLINE_MAX_ZOOM: ${{ matrix.zoom }}
         run: python -m server.offline_map out
       - name: Inspect result
         if: matrix.os == 'ubuntu-latest'
@@ -42,9 +46,3 @@ jobs:
               print("layers", [l["id"] for l in md.get("vector_layers", [])])
               print("basemap version", md.get("version"), md.get("planetiler:osm:osmosisreplicationtime"))
           PY
-      - uses: actions/upload-artifact@v4
-        if: matrix.os == 'ubuntu-latest'
-        with:
-          name: cz-pmtiles
-          path: web/out/cz.pmtiles
-          retention-days: 7
