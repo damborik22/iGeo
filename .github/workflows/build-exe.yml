@@ -10,6 +10,8 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    # a normal build takes ~3 min; never let a hang burn hours of minutes
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web

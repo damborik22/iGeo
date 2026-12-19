@@ -1,22 +1,19 @@
 name: Offline map build test
 
+# Manual only: this test downloads ~500 MB per job. Run it from the
+# Actions tab when offline_map.py changes. Linux only (Windows minutes
+# are billed double; the Windows path is already verified).
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "web/server/offline_map.py"
-      - ".github/workflows/offline-map.yml"
 
 jobs:
   build:
-    timeout-minutes: 40
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: ubuntu-latest, zoom: "13", noapi: "1" }
-          - { os: windows-latest, zoom: "13", noapi: "" }
-          - { os: windows-latest, zoom: "13", noapi: "1" }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -38,5 +35,5 @@ jobs:
         timeout-minutes: 5
         run: python -c "from server import offline_map as m;print(m.latest_planet_url())"
       - name: Extract Czechia
-        timeout-minutes: 30
+        timeout-minutes: 10
         run: python -m server.offline_map out
