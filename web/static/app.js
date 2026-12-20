@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.8';
+const APP_VERSION = '0.1.9';
 
 /* ---------------- i18n ---------------- */
 
@@ -65,6 +65,7 @@ const STR = {
     refresh_all: 'Refresh all', refreshing_n: 'Refreshing {0}/{1} — tap to stop',
     refreshed_n: 'Refreshed {0} saved caches.', age_today: 'updated today',
     age_days: '{0} d old', age_months: '{0} mo old', st_archived: 'archived', st_disabled: 'disabled',
+    app_ver: 'app', server_ver: 'server', ver_mismatch: 'versions differ – restart the app (close it fully and reopen)',
     updating: 'updating…', loading: 'Loading…', no_desc: 'No description stored.', compass: 'Compass',
     navigate: 'Navigate', close: 'Close', mapy_nav: 'Navigate in Mapy.cz',
     gps_waiting: 'Waiting for GPS…', bearing: 'Bearing {0}°',
@@ -157,6 +158,7 @@ const STR = {
     refresh_all: 'Aktualizovat', refreshing_n: 'Aktualizuji {0}/{1} — klepni pro zastavení',
     refreshed_n: 'Aktualizováno {0} uložených keší.', age_today: 'aktuální',
     age_days: 'stáří {0} d', age_months: 'stáří {0} měs.', st_archived: 'archivována', st_disabled: 'deaktivována',
+    app_ver: 'aplikace', server_ver: 'server', ver_mismatch: 'verze se liší – restartuj aplikaci (úplně zavřít a znovu otevřít)',
     updating: 'aktualizuji…', loading: 'Načítám…', no_desc: 'Popis není uložen.', compass: 'Kompas',
     navigate: 'Navigace', close: 'Zavřít', mapy_nav: 'Navigovat v Mapy.cz',
     gps_waiting: 'Čekám na GPS…', bearing: 'Azimut {0}°',
@@ -2202,7 +2204,10 @@ async function refreshStatus() {
   } catch (e) {
     html = `<span class="error-text">${T('server_unreachable', esc(e.message))}</span>`;
   }
-  card.innerHTML = `${html}<div class="note">cgeo web v${APP_VERSION}</div>`;
+  const sv = state.config && state.config.serverVersion;
+  const mismatch = sv && sv !== APP_VERSION;
+  card.innerHTML = `${html}<div class="note">${T('app_ver')} v${APP_VERSION} · ${T('server_ver')} ${sv ? 'v' + sv : '?'}`
+    + `${mismatch ? ` <span class="error-text">⚠ ${T('ver_mismatch')}</span>` : ''}</div>`;
 }
 
 function initUpdatePrompt() {

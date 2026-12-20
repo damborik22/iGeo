@@ -29,6 +29,7 @@ log = logging.getLogger("main")
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", WEB_DIR / "data"))
 FAKE = os.environ.get("GC_FAKE", "") not in ("", "0", "false")
+SERVER_VERSION = "0.1.9"
 
 from .gcbridge import GCBridge, GCError  # noqa: E402
 from .fakegc import FakeBridge  # noqa: E402
@@ -62,6 +63,7 @@ def _run(fn):
 def config():
     return {
         "mapyApiKey": os.environ.get("MAPY_API_KEY", ""),
+        "serverVersion": SERVER_VERSION,
         "fake": FAKE,
     }
 
@@ -200,6 +202,17 @@ def offline_file():
     # FileResponse serves HTTP Range requests, which PMTiles readers rely on
     return FileResponse(f, media_type="application/octet-stream",
                         headers={"Cache-Control": "no-store"})
+
+
+@app.middleware("http")
+async def no_stale_app_files(request, call_next):
+    # App files must be revalidated on every load: without this header Safari
+    # may reuse old copies, and the service worker then installs stale code.
+    # (ETag keeps revalidation cheap: unchanged files answer 304.)
+    response = await call_next(request)
+    if not request.url.path.startswith(("/api/", "/offline/")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 app.mount("/", StaticFiles(directory=WEB_DIR / "static", html=True), name="static")
