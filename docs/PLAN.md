@@ -214,16 +214,14 @@ Goal: when the map is panned, query GC for caches in the visible region.
 
 ## 6. Open Questions / TODOs
 
-- [ ] Confirm Mapy.com tile URL format for `winter` map set — docs at
-      `https://developer.mapy.com/rest-api-mapy-cz/function/map-tiles/`
-      should list valid `mapset` IDs.
-- [ ] Decide: support OpenCaching (OKAPI) as a secondary `GeocachingSource`?
-      Currently scoped out, but the protocol design should not preclude it.
+- [ ] OpenCaching (OKAPI): explicitly out of scope for now per user direction.
+      Revisit only if gc.com coverage proves insufficient.
 - [ ] Adventure Labs: Groundspeak hides this behind a separate, undocumented
-      API. c:geo has limited support. Defer until the GC scraping path is
-      solid.
-- [ ] Decide on a navigation library for offline routing (BRouter equivalent?).
-      For MVP, "navigate via Apple Maps URL" is enough.
+      API. c:geo has limited support. Out of scope per user direction.
+- [x] Offline routing: handled by handoff to the Mapy.com iOS app
+      (user has Mapy.com Premium → offline routing). See
+      `Core/MapyHandoff.swift`. The cache detail screen has an "Open in
+      Mapy.com" link that opens the app at the cache coordinate.
 
 ---
 

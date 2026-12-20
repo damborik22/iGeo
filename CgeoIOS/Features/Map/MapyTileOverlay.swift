@@ -1,31 +1,11 @@
 import MapKit
 
-enum MapySet: String, CaseIterable, Identifiable {
-    case outdoor
-    case basic
-    case aerial
-    case winter
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .outdoor: "Outdoor"
-        case .basic:   "Basic"
-        case .aerial:  "Aerial"
-        case .winter:  "Winter"
-        }
-    }
-}
-
 final class MapyTileOverlay: MKTileOverlay {
-    let mapSet: MapySet
     private let apiKey: String
 
-    init(mapSet: MapySet, apiKey: String) {
-        self.mapSet = mapSet
+    init(apiKey: String) {
         self.apiKey = apiKey
-        let template = "https://api.mapy.com/v1/maptiles/\(mapSet.rawValue)/256/{z}/{x}/{y}?apikey=\(apiKey)"
+        let template = "https://api.mapy.com/v1/maptiles/outdoor/256/{z}/{x}/{y}?apikey=\(apiKey)"
         super.init(urlTemplate: template)
         self.canReplaceMapContent = true
         self.minimumZ = 0

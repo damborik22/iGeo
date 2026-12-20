@@ -25,7 +25,7 @@ workflow ever materializes.
 | Step | Status |
 |---|---|
 | 1. Project skeleton (XcodeGen, SwiftUI, iOS 26.5) | Done |
-| 2. Mapy.com tile overlay (outdoor / basic / aerial / winter) | Done |
+| 2. Mapy.com outdoor tile overlay | Done |
 | 3. SwiftData models (Cache, Waypoint, LogEntry, Trackable) | Done |
 | 4. Long-press → custom waypoint | Done |
 | 5. GPX import (share sheet + file picker) | Done |
