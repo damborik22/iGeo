@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.12';
+const APP_VERSION = '0.1.13';
 
 /* ---------------- i18n ---------------- */
 
@@ -81,6 +81,7 @@ const STR = {
     logs_empty: 'No logs sent from this app yet.<br>Older logs: open the cache › My log.',
     my_log: 'My log', my_log_none: 'You have no log on this cache yet.', waiting: 'waiting',
     edit_log_title: 'Edit log', save_changes: 'Save changes', log_saved: 'Changes saved on geocaching.com ✓',
+    coords_copied: 'Coordinates copied:', coords_copied_mapy: 'Coordinates copied too – with no signal, paste them into Mapy search.',
     updating: 'updating…', loading: 'Loading…', no_desc: 'No description stored.', compass: 'Compass',
     navigate: 'Navigate', close: 'Close', mapy_nav: 'Navigate in Mapy.cz',
     gps_waiting: 'Waiting for GPS…', bearing: 'Bearing {0}°',
@@ -189,6 +190,7 @@ const STR = {
     logs_empty: 'Z aplikace zatím nebyl odeslán žádný log.<br>Starší logy: otevři keš › Můj log.',
     my_log: 'Můj log', my_log_none: 'U téhle keše zatím nemáš žádný log.', waiting: 'čeká',
     edit_log_title: 'Úprava logu', save_changes: 'Uložit změny', log_saved: 'Změny uloženy na geocaching.com ✓',
+    coords_copied: 'Souřadnice zkopírovány:', coords_copied_mapy: 'Souřadnice jsou i ve schránce – bez signálu je vlož do hledání v Mapy.cz.',
     updating: 'aktualizuji…', loading: 'Načítám…', no_desc: 'Popis není uložen.', compass: 'Kompas',
     navigate: 'Navigace', close: 'Zavřít', mapy_nav: 'Navigovat v Mapy.cz',
     gps_waiting: 'Čekám na GPS…', bearing: 'Azimut {0}°',
@@ -449,6 +451,41 @@ function sizeDots(size) {
   }
   if (!level) html += '<span class="q">?</span>';
   return html + '</span>';
+}
+
+/* ---- copy coordinates (works offline; paste into any map app's search) ---- */
+
+function decCoords(lat, lon) { return `${lat.toFixed(6)}, ${lon.toFixed(6)}`; }
+
+async function copyCoords(lat, lon, silent) {
+  const text = decCoords(lat, lon);
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+  }
+  if (!silent || ok) toast(ok ? `${T('coords_copied')} ${text}` : text);
+  return ok;
+}
+
+// global, above every sheet/overlay
+function toast(text, ms = 2600) {
+  let el = $('toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+// Mapy links need data to open in the Mapy app: copy the coordinates as well,
+// so with no signal they can be pasted into Mapy's search instead.
+function openInMapy(url, t) {
+  copyCoords(t.lat, t.lon, true).then((ok) => { if (ok) toast(T('coords_copied_mapy'), 4000); });
+  window.open(url, '_blank');
 }
 
 function mapyShowURL(target) {
@@ -1485,7 +1522,7 @@ function renderDetail(d, flags) {
         <div><div class="lab">${T('size')}</div>${sizeDots(d.size)}</div>
       </div>
     </div>
-    ${d.lat != null ? `<div class="dcoords"><span>${gcCoords(d.lat, d.lon)}</span><span class="dist">${dist}</span></div>` : ''}
+    ${d.lat != null ? `<button class="dcoords" id="d-coords"><span>${gcCoords(d.lat, d.lon)} <span class="copy-ico">⧉</span></span><span class="dist">${dist}</span></button>` : ''}
     <div class="dstats">
       <div>♥ ${d.favorites ?? 0}</div>
       ${founds != null ? `<div>☺ ${founds}</div>` : ''}
@@ -1532,7 +1569,7 @@ function renderDetail(d, flags) {
         <div class="rbody hidden" id="body-wp">
           ${d.waypoints.map((w, i) => `
             <div class="wp-row"><b>${esc(w.id)}</b> ${esc(w.type || '')}
-              ${w.location ? `· ${gcCoords(w.location.lat, w.location.lon)}` : ''}
+              ${w.location ? `· <button class="wp-copy" data-wpi="${i}">${gcCoords(w.location.lat, w.location.lon)} ⧉</button>` : ''}
               ${w.note ? `<br><span class="note">${esc(w.note)}</span>` : ''}
               ${w.location ? `<div class="wp-actions"><button data-wpi="${i}" class="wp-nav">${T('compass')}</button></div>` : ''}
             </div>`).join('')}
@@ -1595,8 +1632,12 @@ function renderDetail(d, flags) {
     closeSheet();
     openCompass({ name: d.name, lat: d.lat, lon: d.lon });
   };
-  $('d-mapy').onclick = () => window.open(mapyRouteURL({ lat: d.lat, lon: d.lon }), '_blank');
-  $('d-mapy-show').onclick = () => window.open(mapyShowURL({ lat: d.lat, lon: d.lon }), '_blank');
+  $('d-mapy').onclick = () => openInMapy(mapyRouteURL({ lat: d.lat, lon: d.lon }), d);
+  $('d-mapy-show').onclick = () => openInMapy(mapyShowURL({ lat: d.lat, lon: d.lon }), d);
+  if ($('d-coords')) $('d-coords').onclick = () => copyCoords(d.lat, d.lon);
+  el.querySelectorAll('.wp-copy').forEach((b) => {
+    b.onclick = () => { const w = d.waypoints[Number(b.dataset.wpi)]; copyCoords(w.location.lat, w.location.lon); };
+  });
 
   el.querySelectorAll('.wp-nav').forEach((btn) => {
     btn.onclick = () => {
@@ -2213,6 +2254,8 @@ function openCompass(target) {
   setNavTarget(target);
   state.compassTarget = target;
   $('compass-name').textContent = target.name;
+  $('compass-coords').textContent = `${gcCoords(target.lat, target.lon)}  ⧉`;
+  $('compass-coords').onclick = () => copyCoords(target.lat, target.lon);
   $('compass').classList.remove('hidden');
   startGeolocation();
 
@@ -2226,8 +2269,8 @@ function openCompass(target) {
     window.addEventListener('deviceorientationabsolute', onOrientation);
     window.addEventListener('deviceorientation', onOrientation);
   }
-  $('compass-mapy').onclick = () => window.open(mapyRouteURL(target), '_blank');
-  $('compass-mapy-show').onclick = () => window.open(mapyShowURL(target), '_blank');
+  $('compass-mapy').onclick = () => openInMapy(mapyRouteURL(target), target);
+  $('compass-mapy-show').onclick = () => openInMapy(mapyShowURL(target), target);
 
   const quick = $('compass-quicklog');
   quick.classList.toggle('hidden', !target.wp);
