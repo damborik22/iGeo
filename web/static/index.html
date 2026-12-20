@@ -48,6 +48,12 @@
       <div id="radar-alert" class="radar-alert hidden"></div>
       <div id="search-spinner" class="pill hidden"><span class="pulse"></span>Searching…</div>
 
+      <!-- selected navigation target: one tap back to the compass -->
+      <div id="nav-chip" class="hidden">
+        <button id="nav-chip-open">🧭 <span id="nav-chip-name"></span> <b id="nav-chip-dist"></b></button>
+        <button id="nav-chip-clear" title="Clear">✕</button>
+      </div>
+
       <div class="fab-stack">
         <button id="btn-live" class="fab" title="Live loading on/off"></button>
         <button id="btn-savearea" class="fab" title="Save all caches in view">
@@ -194,6 +200,7 @@
   <!-- Compass overlay -->
   <div id="compass" class="hidden">
     <div id="compass-top">
+      <button id="compass-map" class="btn secondary">🗺 <span data-i18n="to_map">Map</span></button>
       <button id="compass-lock" class="btn secondary">🔒 <span data-i18n="lock">Lock</span></button>
       <button id="compass-close" class="btn secondary" data-i18n="close">Close</button>
     </div>

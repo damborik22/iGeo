@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.5';
+const APP_VERSION = '0.1.6';
 
 /* ---------------- i18n ---------------- */
 
@@ -61,6 +61,7 @@ const STR = {
     del_found: 'Delete found', del_all: 'Delete all',
     confirm_del_found: 'Delete {0} found caches from offline storage?',
     confirm_del_all: 'Delete all {0} saved caches from offline storage?',
+    to_map: 'Map',
     updating: 'updating…', loading: 'Loading…', no_desc: 'No description stored.', compass: 'Compass',
     navigate: 'Navigate', close: 'Close', mapy_nav: 'Navigate in Mapy.cz',
     gps_waiting: 'Waiting for GPS…', bearing: 'Bearing {0}°',
@@ -149,6 +150,7 @@ const STR = {
     del_found: 'Smazat nalezené', del_all: 'Smazat vše',
     confirm_del_found: 'Smazat {0} nalezených keší z offline úložiště?',
     confirm_del_all: 'Smazat všech {0} uložených keší z offline úložiště?',
+    to_map: 'Mapa',
     updating: 'aktualizuji…', loading: 'Načítám…', no_desc: 'Popis není uložen.', compass: 'Kompas',
     navigate: 'Navigace', close: 'Zavřít', mapy_nav: 'Navigovat v Mapy.cz',
     gps_waiting: 'Čekám na GPS…', bearing: 'Azimut {0}°',
@@ -1148,6 +1150,7 @@ function onPosition(pos) {
   }
   if (state.follow) state.map.panTo(ll);
   if (state.compassTarget) updateCompass();
+  if (state.navTarget) updateNavOverlay();
   if (state.radar.on) radarCheck();
   if (state.nearestPending) { state.nearestPending = false; nearestUnfound(); }
 }
@@ -1863,7 +1866,60 @@ async function refreshPendingInfo() {
 
 /* ---------------- compass ---------------- */
 
+/* ---- navigation target shared by compass and map ---- */
+
+function setNavTarget(t) {
+  state.navTarget = t || null;
+  if (t) localStorage.setItem('navTarget', JSON.stringify(t));
+  else localStorage.removeItem('navTarget');
+  updateNavOverlay();
+}
+
+function updateNavOverlay() {
+  const t = state.navTarget;
+  const map = state.map;
+  if (!map) return;
+  if (!t) {
+    $('nav-chip').classList.add('hidden');
+    if (state.navRing) { map.removeLayer(state.navRing); state.navRing = null; }
+    if (state.navLine) { map.removeLayer(state.navLine); state.navLine = null; }
+    return;
+  }
+  const here = herePos();
+  $('nav-chip').classList.remove('hidden');
+  $('nav-chip-name').textContent = t.name;
+  $('nav-chip-dist').textContent = here ? fmtDist(distanceM(here, t)) : '';
+  if (!state.navRing) {
+    state.navRing = L.circleMarker([t.lat, t.lon], {
+      radius: 24, color: '#e53935', weight: 3, fill: false, interactive: false,
+    }).addTo(map);
+  } else state.navRing.setLatLng([t.lat, t.lon]);
+  if (here) {
+    const pts = [[here.lat, here.lon], [t.lat, t.lon]];
+    if (!state.navLine) {
+      state.navLine = L.polyline(pts, { color: '#e53935', weight: 3, dashArray: '6 8', interactive: false }).addTo(map);
+    } else state.navLine.setLatLngs(pts);
+  }
+}
+
+function compassToMap() {
+  const t = state.navTarget;
+  closeCompass();
+  if (clock.on) return;
+  document.querySelector('#tabbar button[data-tab="tab-map"]').click();
+  setView('map');
+  setFollow(false);
+  const here = herePos();
+  setTimeout(() => {
+    state.map.invalidateSize();
+    if (t && here) {
+      state.map.fitBounds([[here.lat, here.lon], [t.lat, t.lon]], { paddingTopLeft: [40, 60], paddingBottomRight: [90, 130], maxZoom: 17 });
+    } else if (t) state.map.setView([t.lat, t.lon], 16);
+  }, 80);
+}
+
 function openCompass(target) {
+  setNavTarget(target);
   state.compassTarget = target;
   $('compass-name').textContent = target.name;
   $('compass').classList.remove('hidden');
@@ -2217,6 +2273,10 @@ async function boot() {
   $('sheet-backdrop').onclick = closeSheet;
   $('sheet-close').onclick = closeSheet;
   $('compass-close').onclick = closeCompass;
+  $('compass-map').onclick = compassToMap;
+  $('nav-chip-open').onclick = () => { if (state.navTarget) openCompass(state.navTarget); };
+  $('nav-chip-clear').onclick = () => setNavTarget(null);
+  try { const t = JSON.parse(localStorage.getItem('navTarget')); if (t) setNavTarget(t); } catch { /* none */ }
   initCompassLock();
 
   $('mapset').value = state.mapset;
