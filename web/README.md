@@ -72,7 +72,7 @@ Cookies and data are stored in a `data/` folder next to the exe.
 
 ```powershell
 # Windows (PowerShell). Install Python from python.org first (check "Add to PATH").
-git clone https://github.com/damborik22/iOS_geo.git
+git clone -b master https://github.com/damborik22/iOS_geo.git
 cd iOS_geo\web
 py -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
@@ -97,7 +97,7 @@ Any Pi with network works (Zero 2 W, 3, 4, 5) running Raspberry Pi OS
 ```bash
 # on the Pi
 sudo apt update && sudo apt install -y git python3-venv
-git clone https://github.com/damborik22/iOS_geo.git
+git clone -b master https://github.com/damborik22/iOS_geo.git
 cd iOS_geo/web
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
