@@ -472,7 +472,27 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
   display: flex; flex-direction: column; align-items: center;
   padding: calc(16px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
 }
-#compass-close { width: auto; padding: 8px 18px; align-self: flex-end; margin-top: 0; }
+#compass-top { display: flex; gap: 8px; align-self: stretch; justify-content: space-between; }
+#compass-close, #compass-lock { width: auto; padding: 8px 18px; margin-top: 0; }
+#compass-shield {
+  position: fixed; inset: 0; z-index: 3100; background: transparent;
+  touch-action: none; -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+}
+#compass-unlock {
+  position: absolute; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom));
+  transform: translateX(-50%); width: 230px; height: 52px; border-radius: 26px;
+  overflow: hidden; background: rgba(125,125,125,.35); color: var(--fg);
+  font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 10px rgba(0,0,0,.3);
+}
+#compass-unlock .fill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--green);
+}
+#compass-unlock.holding .fill { width: 100%; transition: width 2s linear; }
+#compass-unlock .lbl { position: relative; }
+#compass.locked #compass-top, #compass.locked #compass-quicklog,
+#compass.locked #compass-mapy, #compass.locked #compass-mapy-show { opacity: .35; }
 #compass h2 { font-size: 18px; margin: 6px 0 18px; text-align: center; }
 #compass-rose { position: relative; width: 290px; height: 290px; margin: 4px 0 18px; flex: none; }
 #compass-ring {
@@ -499,3 +519,12 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
 #compass .spacer { flex: 1; }
 
 .leaflet-control-attribution { font-size: 10px; }
+
+#compass-locknote { max-width: 320px; text-align: center; margin-top: 10px; }
+
+.saved-actions { display: flex; gap: 8px; padding: 0 16px 10px; }
+.bar-action.danger { background: rgba(229,57,53,.13); color: #e53935; }
+.list .li-del {
+  flex: none; width: 30px; height: 30px; border-radius: 50%; border: none; margin-left: 2px;
+  background: rgba(229,57,53,.13); color: #e53935; font-size: 13px;
+}

@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.4';
+const APP_VERSION = '0.1.5';
 
 /* ---------------- i18n ---------------- */
 
@@ -56,6 +56,11 @@ const STR = {
     osm_phone_none: 'Phone: not downloaded', osm_newer: 'A newer map is ready on the server.',
     osm_server_missing: 'OSM map not prepared yet – Settings › Offline maps › Prepare.',
     osm_not_on_phone: 'OSM map is not stored on the phone and the server is unreachable.',
+    lock: 'Lock', hold_unlock: 'Hold to unlock',
+    locked_tip: 'Locked: the screen stays on and taps are ignored. Hold the button 2 s to unlock. Tip: iPhone Guided Access (triple-click the side button) also blocks the home swipe.',
+    del_found: 'Delete found', del_all: 'Delete all',
+    confirm_del_found: 'Delete {0} found caches from offline storage?',
+    confirm_del_all: 'Delete all {0} saved caches from offline storage?',
     updating: 'updating…', loading: 'Loading…', no_desc: 'No description stored.', compass: 'Compass',
     navigate: 'Navigate', close: 'Close', mapy_nav: 'Navigate in Mapy.cz',
     gps_waiting: 'Waiting for GPS…', bearing: 'Bearing {0}°',
@@ -139,6 +144,11 @@ const STR = {
     osm_phone_none: 'Telefon: nestaženo', osm_newer: 'Na serveru je novější mapa.',
     osm_server_missing: 'OSM mapa zatím není připravena – Nastavení › Offline mapy › Připravit.',
     osm_not_on_phone: 'OSM mapa není v telefonu a server je nedostupný.',
+    lock: 'Zamknout', hold_unlock: 'Podrž pro odemčení',
+    locked_tip: 'Zamčeno: displej nezhasne a klepnutí nic nedělají. Odemkneš podržením tlačítka 2 s. Tip: Asistovaný přístup v iPhonu (3× stisk bočního tlačítka) zablokuje i gesto domů.',
+    del_found: 'Smazat nalezené', del_all: 'Smazat vše',
+    confirm_del_found: 'Smazat {0} nalezených keší z offline úložiště?',
+    confirm_del_all: 'Smazat všech {0} uložených keší z offline úložiště?',
     updating: 'aktualizuji…', loading: 'Načítám…', no_desc: 'Popis není uložen.', compass: 'Kompas',
     navigate: 'Navigace', close: 'Zavřít', mapy_nav: 'Navigovat v Mapy.cz',
     gps_waiting: 'Čekám na GPS…', bearing: 'Azimut {0}°',
@@ -765,8 +775,10 @@ function matchesFilter(c) {
 
 function ingestCaches(caches, persist = true) {
   const fresh = [];
+  const lf = localFinds();   // logged on this phone: stays found even if gc.com lags or the log is queued
   for (const c of caches) {
     if (!c.wp || c.lat == null) continue;
+    if (lf.has(c.wp) && !c.found) c.found = true;
     state.cacheData.set(c.wp, c);
     fresh.push({ ...c, seenAt: Date.now() });
   }
@@ -776,6 +788,30 @@ function ingestCaches(caches, persist = true) {
 
 const SUMMARY_LIMIT = 3000;
 
+const FOUND_TYPES = new Set(['found_it', 'attended', 'webcam_photo_taken']);
+
+/* Mark a cache found on the phone right away (like c:geo does when you
+   log), instead of waiting for a later map search to notice. */
+function localFinds() {
+  try { return new Set(JSON.parse(localStorage.getItem('localFinds')) || []); } catch { return new Set(); }
+}
+
+async function markFoundLocally(wp) {
+  const lf = localFinds();
+  lf.add(wp);
+  localStorage.setItem('localFinds', JSON.stringify([...lf].slice(-2000)));
+  const c = state.cacheData.get(wp);
+  if (c && !c.found) {
+    c.found = true;
+    c.dnf = false;
+    applyFilters();
+    DB.putSummaries([{ ...c, seenAt: Date.now() }]).catch(() => {});
+  }
+  const stored = await DB.getCache(wp).catch(() => null);
+  if (stored && !stored.found) { stored.found = true; await DB.saveCache(stored).catch(() => {}); }
+  state.covered = [];   // let the next search refresh this area from gc.com
+}
+
 async function restoreSummaries() {
   // map memory: areas already seen render instantly, with zero gc.com requests
   try {
@@ -784,7 +820,8 @@ async function restoreSummaries() {
     if (all.length > SUMMARY_LIMIT) {
       DB.deleteSummaries(all.slice(SUMMARY_LIMIT).map((c) => c.wp)).catch(() => {});
     }
-    ingestCaches(all.slice(0, SUMMARY_LIMIT), false);
+    // live search results that already arrived are newer: never overwrite them
+    ingestCaches(all.slice(0, SUMMARY_LIMIT).filter((c) => !state.cacheData.has(c.wp)), false);
   } catch { /* first run */ }
 }
 
@@ -1017,7 +1054,7 @@ function dirHTML(brg) {
       <path fill="currentColor" d="M12 3l6 15-6-4-6 4z"/></svg>${cardinal(brg)}</div>`;
 }
 
-function listRowHTML(c, dist, brg) {
+function listRowHTML(c, dist, brg, deletable) {
   const t = typeInfo(c.type);
   return `
     <li data-wp="${esc(c.wp)}">
@@ -1034,6 +1071,7 @@ function listRowHTML(c, dist, brg) {
         <div class="l-dist">${dist != null ? fmtDist(dist) : ''}</div>
         ${dirHTML(brg)}
       </div>
+      ${deletable ? `<button class="li-del" data-wp="${esc(c.wp)}" title="Delete">✕</button>` : ''}
     </li>`;
 }
 
@@ -1231,6 +1269,7 @@ async function openDetail(wp, isRetry) {
   const saved = !!stored;
   // Show what we already have immediately (offline copy, or the map summary),
   // then refresh from the server in the background.
+  if (stored && known && known.found) stored.found = true;
   const quick = stored || (known && { ...known, url: `https://www.geocaching.com/geocache/${wp}` });
   if (quick) {
     openSheet(wp, '');
@@ -1256,7 +1295,8 @@ async function openDetail(wp, isRetry) {
   // user closed the sheet or opened another cache meanwhile
   if ($('sheet').classList.contains('hidden') || $('sheet-code').textContent !== wp) return;
   // The cache page does not expose found status reliably; the search result does.
-  if (detail.found == null && known) detail.found = known.found;
+  if (known && known.found) detail.found = true;
+  if (stored && stored.found) detail.found = true;
   if (stored && stored.recentLogs && !detail.recentLogs) detail.recentLogs = stored.recentLogs;
   if (stored) DB.saveCache(detail).catch(() => {});   // keep the offline copy fresh
   rerenderDetailPreservingUI(detail, { offline: false, saved });
@@ -1551,6 +1591,7 @@ async function submitLog(wp) {
       body: JSON.stringify(entry),
     });
     await finishDraft();
+    if (FOUND_TYPES.has(entry.type)) markFoundLocally(wp);
     status.textContent = T('log_posted');
     $('log-text').value = '';
   } catch (e) {
@@ -1558,6 +1599,7 @@ async function submitLog(wp) {
       status.textContent = T('log_rejected', e.message);
     } else {
       await finishDraft();   // the queued entry replaces the draft
+      if (FOUND_TYPES.has(entry.type)) markFoundLocally(wp);   // found, even if not uploaded yet
       const pending = (await DB.pendingLogs()) || [];
       const dup = pending.some((p) => !p.draft && logKey(p) === logKey(entry));
       if (!dup) await DB.queueLog(entry);
@@ -1773,6 +1815,7 @@ async function flushPending() {
           body: JSON.stringify({ wp: entry.wp, type: entry.type, text: entry.text, date: entry.date }),
         });
         await DB.deletePending(entry.id);
+        if (FOUND_TYPES.has(entry.type)) markFoundLocally(entry.wp);
       } catch (e) {
         if (e.status && e.status < 500 && e.status !== 429) {
           await DB.deletePending(entry.id);
@@ -1860,7 +1903,54 @@ function openCompass(target) {
   updateCompass();
 }
 
+/* ---- compass lock: screen stays on, taps do nothing until a 2 s hold ---- */
+
+const clock = { on: false, wake: null, timer: null };
+
+async function lockCompass() {
+  clock.on = true;
+  $('compass').classList.add('locked');
+  $('compass-shield').classList.remove('hidden');
+  try { clock.wake = await navigator.wakeLock?.request('screen'); } catch { clock.wake = null; }
+  $('compass-locknote').textContent = T('locked_tip');
+  $('compass-locknote').classList.remove('hidden');
+}
+
+function unlockCompass() {
+  clock.on = false;
+  $('compass').classList.remove('locked');
+  $('compass-shield').classList.add('hidden');
+  $('compass-locknote').classList.add('hidden');
+  if (clock.wake) { clock.wake.release().catch(() => {}); clock.wake = null; }
+}
+
+function initCompassLock() {
+  $('compass-lock').onclick = lockCompass;
+  const shield = $('compass-shield');
+  const pill = $('compass-unlock');
+  // swallow everything on the shield (no taps, scrolls or zoom reach the app)
+  ['touchstart', 'touchmove', 'touchend', 'click', 'dblclick', 'contextmenu'].forEach((ev) =>
+    shield.addEventListener(ev, (e) => { if (!pill.contains(e.target)) e.preventDefault(); }, { passive: false }));
+  const start = (e) => {
+    e.preventDefault();
+    pill.classList.add('holding');
+    clearTimeout(clock.timer);
+    clock.timer = setTimeout(() => { pill.classList.remove('holding'); unlockCompass(); }, 2000);
+  };
+  const cancel = () => { clearTimeout(clock.timer); pill.classList.remove('holding'); };
+  pill.addEventListener('pointerdown', start);
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => pill.addEventListener(ev, cancel));
+  pill.addEventListener('contextmenu', (e) => e.preventDefault());
+  // the screen lock is dropped when the app is backgrounded: take it again
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && clock.on && !clock.wake) {
+      try { clock.wake = await navigator.wakeLock?.request('screen'); } catch { /* ignore */ }
+    }
+  });
+}
+
 function closeCompass() {
+  if (clock.on) return;   // locked: closing needs the long-press unlock first
   state.compassTarget = null;
   $('compass').classList.add('hidden');
   window.removeEventListener('deviceorientation', onOrientation);
@@ -1900,7 +1990,10 @@ function updateCompass() {
 /* ---------------- saved tab ---------------- */
 
 async function refreshSaved() {
-  const caches = (await DB.allCaches()) || [];
+  const caches = ((await DB.allCaches()) || []).map((c) => {
+    const known = state.cacheData.get(c.wp);
+    return known && known.found && !c.found ? { ...c, found: true } : c;
+  });
   const list = $('saved-list');
   $('saved-empty').classList.toggle('hidden', caches.length > 0);
   const here = herePos();
@@ -1910,8 +2003,18 @@ async function refreshSaved() {
     brg: here && c.lat != null ? bearingTo(here, c) : null,
   }));
   withDist.sort((a, b) => (a.dist ?? 1e12) - (b.dist ?? 1e12) || a.c.name.localeCompare(b.c.name));
-  list.innerHTML = withDist.map((r) => listRowHTML(r.c, r.dist, r.brg)).join('');
+  list.innerHTML = withDist.map((r) => listRowHTML(r.c, r.dist, r.brg, true)).join('');
   list.querySelectorAll('li').forEach((li) => { li.onclick = () => openDetail(li.dataset.wp); });
+  list.querySelectorAll('.li-del').forEach((b) => {
+    b.onclick = async (e) => {
+      e.stopPropagation();           // don't open the cache
+      await DB.deleteCache(b.dataset.wp);
+      refreshSaved();
+    };
+  });
+  $('saved-actions').classList.toggle('hidden', caches.length === 0);
+  $('btn-del-found').classList.toggle('hidden', !caches.some((c) => c.found));
+  state.savedCaches = caches;
 }
 
 /* ---------------- GPX export ---------------- */
@@ -2093,6 +2196,18 @@ async function boot() {
   $('btn-live').onclick = () => setLive(!state.live);
   $('btn-nearest').onclick = nearestUnfound;
   $('btn-gpx').onclick = exportSavedGPX;
+  $('btn-del-found').onclick = async () => {
+    const found = (state.savedCaches || []).filter((c) => c.found);
+    if (!found.length || !confirm(T('confirm_del_found', found.length))) return;
+    for (const c of found) await DB.deleteCache(c.wp);
+    refreshSaved();
+  };
+  $('btn-del-all').onclick = async () => {
+    const all = state.savedCaches || [];
+    if (!all.length || !confirm(T('confirm_del_all', all.length))) return;
+    for (const c of all) await DB.deleteCache(c.wp);
+    refreshSaved();
+  };
   $('lang-select').value = localStorage.getItem('lang') || 'auto';
   $('lang-select').onchange = (e) => {
     if (e.target.value === 'auto') localStorage.removeItem('lang');
@@ -2102,6 +2217,7 @@ async function boot() {
   $('sheet-backdrop').onclick = closeSheet;
   $('sheet-close').onclick = closeSheet;
   $('compass-close').onclick = closeCompass;
+  initCompassLock();
 
   $('mapset').value = state.mapset;
   $('mapset').onchange = (e) => {

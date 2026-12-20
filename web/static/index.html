@@ -69,6 +69,10 @@
     <section id="tab-saved" class="tab">
       <header class="bar saved-bar"><h1 data-i18n="saved_title">Saved</h1>
         <button id="btn-gpx" class="bar-action" data-i18n="export_gpx">Export GPX</button></header>
+      <div id="saved-actions" class="saved-actions hidden">
+        <button id="btn-del-found" class="bar-action danger" data-i18n="del_found">Delete found</button>
+        <button id="btn-del-all" class="bar-action danger" data-i18n="del_all">Delete all</button>
+      </div>
       <ul id="saved-list" class="list"></ul>
       <p id="saved-empty" class="empty hidden" data-i18n="saved_empty"></p>
     </section>
@@ -189,7 +193,10 @@
 
   <!-- Compass overlay -->
   <div id="compass" class="hidden">
-    <button id="compass-close" class="btn secondary" data-i18n="close">Close</button>
+    <div id="compass-top">
+      <button id="compass-lock" class="btn secondary">🔒 <span data-i18n="lock">Lock</span></button>
+      <button id="compass-close" class="btn secondary" data-i18n="close">Close</button>
+    </div>
     <h2 id="compass-name"></h2>
     <div id="compass-rose">
       <div id="compass-ring"></div>
@@ -205,9 +212,14 @@
     </div>
     <div id="compass-distance">— m</div>
     <div id="compass-sub"></div>
+    <div id="compass-locknote" class="note hidden"></div>
     <button id="compass-quicklog" class="btn hidden">Found it!</button>
     <button id="compass-mapy" class="btn secondary" data-i18n="mapy_nav">Navigate in Mapy.cz</button>
     <button id="compass-mapy-show" class="btn secondary" data-i18n="mapy_show">Show in Mapy.cz</button>
+    <!-- lock: swallows every touch; only a 2-second hold on the pill unlocks -->
+    <div id="compass-shield" class="hidden">
+      <div id="compass-unlock"><span class="fill"></span><span class="lbl">🔒 <span data-i18n="hold_unlock">Hold to unlock</span></span></div>
+    </div>
   </div>
 
   <div id="update-bar" class="hidden" data-i18n="update_ready">New version ready — tap to update</div>
