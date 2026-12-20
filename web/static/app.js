@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.11';
+const APP_VERSION = '0.1.12';
 
 /* ---------------- i18n ---------------- */
 
@@ -2259,8 +2259,6 @@ async function lockCompass() {
   $('compass').classList.add('locked');
   $('compass-shield').classList.remove('hidden');
   try { clock.wake = await navigator.wakeLock?.request('screen'); } catch { clock.wake = null; }
-  $('compass-locknote').textContent = T('locked_tip');
-  $('compass-locknote').classList.remove('hidden');
 }
 
 function unlockCompass() {

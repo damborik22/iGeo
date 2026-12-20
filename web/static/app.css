@@ -491,8 +491,10 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
 }
 #compass-unlock.holding .fill { width: 100%; transition: width 2s linear; }
 #compass-unlock .lbl { position: relative; }
-#compass.locked #compass-top, #compass.locked #compass-quicklog,
-#compass.locked #compass-mapy, #compass.locked #compass-mapy-show { opacity: .35; }
+/* locked: only the compass and the unlock button; the rest can't be used anyway */
+#compass.locked #compass-quicklog, #compass.locked #compass-mapy,
+#compass.locked #compass-mapy-show { visibility: hidden; }
+#compass.locked #compass-top { opacity: .35; }
 #compass h2 { font-size: 18px; margin: 6px 0 18px; text-align: center; }
 #compass-rose { position: relative; width: 290px; height: 290px; margin: 4px 0 18px; flex: none; }
 #compass-ring {
