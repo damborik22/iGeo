@@ -71,6 +71,18 @@
       </div>
     </section>
 
+    <!-- Logs tab: my logs (editable) + waiting to upload -->
+    <section id="tab-logs" class="tab">
+      <header class="bar"><h1 data-i18n="logs_title">My logs</h1></header>
+      <div id="logs-pending-wrap" class="hidden">
+        <div class="fgroup-label" data-i18n="logs_waiting">Waiting to upload</div>
+        <ul id="logs-pending" class="list"></ul>
+      </div>
+      <div class="fgroup-label" data-i18n="logs_sent">Sent from this app</div>
+      <ul id="logs-sent" class="list"></ul>
+      <p id="logs-empty" class="empty hidden" data-i18n="logs_empty"></p>
+    </section>
+
     <!-- Saved tab -->
     <section id="tab-saved" class="tab">
       <header class="bar saved-bar"><h1 data-i18n="saved_title">Saved</h1>
@@ -143,6 +155,10 @@
     <button data-tab="tab-map" class="active">
       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 14.5 9 2.5 2.5 0 0 1 12 11.5z"/></svg>
       <span data-i18n="tab_live">Live</span>
+    </button>
+    <button data-tab="tab-logs">
+      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 7V3.5L18.5 9H13zM8 13h8v2H8v-2zm0 4h5v2H8v-2z"/></svg>
+      <span data-i18n="tab_logs">Logs</span>
     </button>
     <button data-tab="tab-saved">
       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l9 4.5v11L12 22l-9-4.5v-11L12 2zm0 2.2L5.6 7.3 12 10.4l6.4-3.1L12 4.2zM5 9v7.2l6 3V12L5 9zm14 0l-6 3v7.2l6-3V9z"/></svg>

@@ -29,7 +29,7 @@ log = logging.getLogger("main")
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", WEB_DIR / "data"))
 FAKE = os.environ.get("GC_FAKE", "") not in ("", "0", "false")
-SERVER_VERSION = "0.1.10"
+SERVER_VERSION = "0.1.11"
 
 from .gcbridge import GCBridge, GCError  # noqa: E402
 from .fakegc import FakeBridge  # noqa: E402
@@ -180,6 +180,29 @@ def post_log(req: LogRequest):
     with _detail_lock:
         _detail_cache.pop(req.wp.upper(), None)
     return result
+
+
+class LogEdit(BaseModel):
+    ref: str            # GL code of the log
+    wp: str
+    type: str
+    text: str
+    date: Optional[str] = None
+
+
+@app.post("/api/log/edit")
+def edit_log(req: LogEdit):
+    result = _run(lambda: bridge.edit_log(req.ref, req.wp, req.type, req.text, req.date))
+    with _detail_lock:
+        _detail_cache.pop(req.wp.upper(), None)
+    return result
+
+
+@app.get("/api/cache/{wp}/mylogs")
+def my_cache_logs(wp: str):
+    if not wp or len(wp) > 16 or not wp.upper().startswith("GC"):
+        raise HTTPException(400, detail={"code": "bad_wp", "message": "expected a GC code"})
+    return _run(lambda: bridge.my_cache_logs(wp))
 
 
 # ---- offline OSM map of Czechia (PMTiles) ----

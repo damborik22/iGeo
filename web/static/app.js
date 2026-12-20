@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.10';
+const APP_VERSION = '0.1.11';
 
 /* ---------------- i18n ---------------- */
 
@@ -77,6 +77,10 @@ const STR = {
     err_server: 'Something went wrong on your server. Try again later.',
     err_generic: 'Something went wrong. Try again.',
     queued_server_friendly: 'The log could not be sent right now. It is saved and will be sent automatically.',
+    tab_logs: 'Logs', logs_title: 'My logs', logs_waiting: 'Waiting to upload', logs_sent: 'Sent from this app',
+    logs_empty: 'No logs sent from this app yet.<br>Older logs: open the cache › My log.',
+    my_log: 'My log', my_log_none: 'You have no log on this cache yet.', waiting: 'waiting',
+    edit_log_title: 'Edit log', save_changes: 'Save changes', log_saved: 'Changes saved on geocaching.com ✓',
     updating: 'updating…', loading: 'Loading…', no_desc: 'No description stored.', compass: 'Compass',
     navigate: 'Navigate', close: 'Close', mapy_nav: 'Navigate in Mapy.cz',
     gps_waiting: 'Waiting for GPS…', bearing: 'Bearing {0}°',
@@ -181,6 +185,10 @@ const STR = {
     err_server: 'Na tvém serveru se něco pokazilo. Zkus to později.',
     err_generic: 'Něco se nepovedlo. Zkus to znovu.',
     queued_server_friendly: 'Log teď nešel odeslat. Je uložený a odešle se automaticky.',
+    tab_logs: 'Logy', logs_title: 'Moje logy', logs_waiting: 'Čeká na odeslání', logs_sent: 'Odeslané z aplikace',
+    logs_empty: 'Z aplikace zatím nebyl odeslán žádný log.<br>Starší logy: otevři keš › Můj log.',
+    my_log: 'Můj log', my_log_none: 'U téhle keše zatím nemáš žádný log.', waiting: 'čeká',
+    edit_log_title: 'Úprava logu', save_changes: 'Uložit změny', log_saved: 'Změny uloženy na geocaching.com ✓',
     updating: 'aktualizuji…', loading: 'Načítám…', no_desc: 'Popis není uložen.', compass: 'Kompas',
     navigate: 'Navigace', close: 'Zavřít', mapy_nav: 'Navigovat v Mapy.cz',
     gps_waiting: 'Čekám na GPS…', bearing: 'Azimut {0}°',
@@ -269,7 +277,17 @@ const LOG_TYPES = {
   publish_listing:     { g: '★', c: '#3d9948', label: 'Published' },
   will_attend:         { g: '📅', c: '#26418f', label: 'Will attend' },
 };
-function logInfo(t) { return LOG_TYPES[t] || { g: '•', c: '#9e9e9e', label: t || 'Log' }; }
+function logInfo(t) {
+  const i = LOG_TYPES[t] || { g: '•', c: '#9e9e9e', label: t || 'Log' };
+  const tr = LANG === 'cs' && CS_LOG_LABELS[t];
+  return tr ? { ...i, label: tr } : i;
+}
+const CS_LOG_LABELS = {
+  found_it: 'Nalezeno', didnt_find_it: 'Nenalezeno', note: 'Poznámka', attended: 'Zúčastnil se',
+  needs_maintenance: 'Potřebuje údržbu', owner_maintenance: 'Údržba vlastníkem', needs_archive: 'Archivovat',
+  temp_disable_listing: 'Deaktivováno', enable_listing: 'Aktivováno', publish_listing: 'Publikováno',
+  will_attend: 'Zúčastní se', webcam_photo_taken: 'Foto z webkamery',
+};
 
 const FILTER_CHIP_TYPES = ['traditional', 'multicache', 'mystery', 'letterbox', 'earthcache', 'virtual', 'wherigo', 'event'];
 const EVENT_ALIASES = { mega_event: 'event', giga_event: 'event', cito: 'event' };
@@ -843,6 +861,25 @@ function ingestCaches(caches, persist = true) {
 const SUMMARY_LIMIT = 3000;
 
 const FOUND_TYPES = new Set(['found_it', 'attended', 'webcam_photo_taken']);
+
+/* ---- my logs: remembered when sent from this app (with the GL code
+   geocaching.com returns), editable from the Logs tab ---- */
+
+function myLogs() {
+  try { return JSON.parse(localStorage.getItem('myLogs')) || []; } catch { return []; }
+}
+function saveMyLogs(list) { localStorage.setItem('myLogs', JSON.stringify(list.slice(0, 300))); }
+
+function rememberMyLog(entry, res) {
+  const ref = res && res.log;
+  const c = state.cacheData.get(entry.wp);
+  const list = myLogs().filter((l) => !(ref && l.ref === ref));
+  list.unshift({
+    ref: ref || null, wp: entry.wp, name: (c && c.name) || state.detailName || entry.wp,
+    type: entry.type, date: entry.date, text: entry.text, at: Date.now(),
+  });
+  saveMyLogs(list);
+}
 
 /* Mark a cache found on the phone right away (like c:geo does when you
    log), instead of waiting for a later map search to notice. */
@@ -1425,6 +1462,7 @@ const ICONS = {
 };
 
 function renderDetail(d, flags) {
+  state.detailName = d.name;
   const t = typeInfo(d.type);
   const here = herePos();
   const dist = here && d.lat != null ? fmtDist(distanceM(here, d)) : '';
@@ -1481,6 +1519,11 @@ function renderDetail(d, flags) {
         <span class="chev">›</span>
       </button>
       <div class="rbody hidden" id="body-logs"><p class="note">${T('loading')}</p></div>
+      <button class="drow" id="row-mylog">
+        <span class="ric" style="background:#f9a825">${ICONS.pen}</span>
+        <span class="rlabel">${T('my_log')}</span><span class="chev">›</span>
+      </button>
+      <div class="rbody hidden" id="body-mylog"><p class="note">${T('loading')}</p></div>
       ${(d.waypoints || []).length ? `
         <button class="drow" id="row-wp">
           <span class="ric">${ICONS.flag}</span><span class="rlabel">${T('waypoints')}</span>
@@ -1518,6 +1561,26 @@ function renderDetail(d, flags) {
   toggleRow('row-hint', 'body-hint');
   toggleRow('row-desc', 'body-desc');
   toggleRow('row-wp', 'body-wp');
+
+  const myRow = $('row-mylog');
+  myRow.onclick = async () => {
+    myRow.classList.toggle('open');
+    const body = $('body-mylog');
+    body.classList.toggle('hidden');
+    if (body.classList.contains('hidden') || body.dataset.loaded) return;
+    try {
+      const res = await api(`/api/cache/${d.wp}/mylogs`);
+      body.dataset.loaded = '1';
+      const logs = res.logs || [];
+      if (!logs.length) { body.innerHTML = `<p class="note">${T('my_log_none')}</p>`; return; }
+      body.innerHTML = logs.map((l, i) => myLogEntryHTML({ ...l, name: d.name }, i)).join('');
+      body.querySelectorAll('.ml-edit').forEach((b) => {
+        b.onclick = () => openLogEditor({ ...logs[Number(b.dataset.i)], name: d.name, wp: d.wp });
+      });
+    } catch (e) {
+      body.innerHTML = `<p class="error-text">${errorHTML(e)}</p>`;
+    }
+  };
 
   const logsRow = $('row-logs');
   logsRow.onclick = () => {
@@ -1610,6 +1673,106 @@ async function loadLogs(d, flags) {
   }
 }
 
+function myLogEntryHTML(l, i) {
+  const info = logInfo(l.type);
+  return `<div class="log-entry">
+    <div class="log-head">
+      <span class="log-glyph" style="background:${info.c}">${info.g}</span>
+      <span class="log-auth">${esc(info.label)}</span>
+      <span class="log-date">${esc(l.date || '')}</span>
+    </div>
+    <div class="log-text">${esc(htmlToText(l.text || '')).replace(/\r?\n/g, '<br>')}</div>
+    ${l.ref ? `<button class="ml-edit preset" data-i="${i}">✎ ${T('edit')}</button>` : ''}
+  </div>`;
+}
+
+let editType = 'found_it';
+
+function openLogEditor(log) {
+  editType = log.type && ['found_it', 'didnt_find_it', 'note'].includes(log.type) ? log.type : 'note';
+  openSheet(log.wp, `
+    <div class="dhead"><h2>${esc(log.name || log.wp)}</h2>
+      <div class="placed">${T('edit_log_title')} · ${esc(log.ref || '')}</div></div>
+    <div class="drows"><div class="rbody log-form">
+      <div class="logtypes">
+        <button data-t="found_it">${T('found_it')}</button>
+        <button data-t="didnt_find_it">DNF</button>
+        <button data-t="note">${T('note')}</button>
+      </div>
+      <input type="date" id="edit-date" value="${esc((log.date || '').slice(0, 10))}">
+      <textarea id="edit-text">${esc(htmlToText(log.text || ''))}</textarea>
+      <button class="btn" id="edit-save">${T('save_changes')}</button>
+      <div class="note" id="edit-status"></div>
+    </div></div>`);
+  const holder = $('sheet-content');
+  const sync = () => holder.querySelectorAll('.logtypes button').forEach((b) =>
+    b.classList.toggle('sel', b.dataset.t === editType));
+  holder.querySelectorAll('.logtypes button').forEach((b) => { b.onclick = () => { editType = b.dataset.t; sync(); }; });
+  sync();
+  $('edit-save').onclick = async () => {
+    const text = $('edit-text').value.trim();
+    const status = $('edit-status');
+    if (!text) { status.textContent = T('write_text_first'); return; }
+    $('edit-save').disabled = true;
+    try {
+      const date = $('edit-date').value;
+      await api('/api/log/edit', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ref: log.ref, wp: log.wp, type: editType, text, date }),
+      });
+      const list = myLogs();
+      const i = list.findIndex((l) => l.ref === log.ref);
+      const upd = { ...(i >= 0 ? list[i] : { ref: log.ref, wp: log.wp, name: log.name, at: Date.now() }), type: editType, text, date };
+      if (i >= 0) list[i] = upd; else list.unshift(upd);
+      saveMyLogs(list);
+      if (FOUND_TYPES.has(editType)) markFoundLocally(log.wp);
+      status.textContent = T('log_saved');
+      refreshLogsTab();
+    } catch (e) {
+      status.innerHTML = errorHTML(e);
+    } finally {
+      $('edit-save').disabled = false;
+    }
+  };
+}
+
+async function refreshLogsTab() {
+  const pending = (await DB.pendingLogs()) || [];
+  $('logs-pending-wrap').classList.toggle('hidden', !pending.length);
+  $('logs-pending').innerHTML = pending.map((p) => {
+    const c = state.cacheData.get(p.wp);
+    return `<li data-wp="${esc(p.wp)}" data-id="${p.id}">
+      <div class="li-badge" style="background:${logInfo(p.type).c}">${logInfo(p.type).g}</div>
+      <div class="li-main"><div class="l-name">${esc((c && c.name) || p.wp)}</div>
+        <div class="l-sub">${p.draft ? `<span class="pl-draft">✎ ${T('draft')}</span>` : `<span>⏳ ${T('waiting')}</span>`}
+          <span>${esc(p.date || '')}</span><span>${esc((p.text || '').slice(0, 40))}</span></div></div>
+    </li>`;
+  }).join('');
+  $('logs-pending').querySelectorAll('li').forEach((li) => {
+    li.onclick = () => {
+      const p = pending.find((x) => x.id === Number(li.dataset.id));
+      if (p && p.draft) state.draftEdit = p;
+      openDetail(li.dataset.wp);
+    };
+  });
+  const sent = myLogs();
+  $('logs-empty').classList.toggle('hidden', sent.length > 0);
+  $('logs-sent').innerHTML = sent.map((l, i) => `
+    <li data-i="${i}">
+      <div class="li-badge" style="background:${logInfo(l.type).c}">${logInfo(l.type).g}</div>
+      <div class="li-main"><div class="l-name">${esc(l.name || l.wp)}</div>
+        <div class="l-sub"><span>${esc(l.wp)}</span><span>${esc(l.date || '')}</span>
+          <span>${esc((l.text || '').slice(0, 40))}</span></div></div>
+      ${l.ref ? '<div class="l-dist">✎</div>' : ''}
+    </li>`).join('');
+  $('logs-sent').querySelectorAll('li').forEach((li) => {
+    li.onclick = () => {
+      const l = sent[Number(li.dataset.i)];
+      if (l.ref) openLogEditor(l); else openDetail(l.wp);
+    };
+  });
+}
+
 let logFormType = 'found_it';
 
 function toggleLogForm(d, draft) {
@@ -1656,12 +1819,13 @@ async function submitLog(wp) {
     }
   };
   try {
-    await api('/api/log', {
+    const res = await api('/api/log', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(entry),
     });
     await finishDraft();
+    if (!res.deduped) rememberMyLog(entry, res);
     if (FOUND_TYPES.has(entry.type)) markFoundLocally(wp);
     status.textContent = T('log_posted');
     $('log-text').value = '';
@@ -1935,12 +2099,13 @@ async function flushPending() {
       }
       seen.add(key);
       try {
-        await api('/api/log', {
+        const res = await api('/api/log', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ wp: entry.wp, type: entry.type, text: entry.text, date: entry.date }),
         });
         await DB.deletePending(entry.id);
+        if (!res.deduped) rememberMyLog(entry, res);
         if (FOUND_TYPES.has(entry.type)) markFoundLocally(entry.wp);
       } catch (e) {
         if (e.code === 'already_found') {
@@ -2338,6 +2503,7 @@ function initTabs() {
       btn.classList.add('active');
       $(btn.dataset.tab).classList.add('active');
       if (btn.dataset.tab === 'tab-saved') refreshSaved();
+      if (btn.dataset.tab === 'tab-logs') refreshLogsTab();
       if (btn.dataset.tab === 'tab-settings') { refreshStatus(); refreshPendingInfo(); refreshOsmStatus(); }
       if (btn.dataset.tab === 'tab-map' && state.view === 'map') {
         setTimeout(() => state.map.invalidateSize(), 60);

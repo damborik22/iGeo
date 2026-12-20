@@ -564,3 +564,10 @@ main { position: fixed; inset: 0 0 var(--tabbar-h) 0; }
 
 .err-details { margin-top: 6px; color: var(--muted); font-size: 12px; }
 .err-details summary { cursor: pointer; }
+
+.log-entry .ml-edit { margin-top: 8px; flex: none; padding: 7px 14px; }
+#tab-logs .fgroup-label { margin-top: 4px; }
+
+#tab-logs .l-sub { overflow: hidden; }
+#tab-logs .l-sub span { white-space: nowrap; }
+#tab-logs .l-sub span:last-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }

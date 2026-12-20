@@ -141,6 +141,20 @@ class FakeBridge:
             })
         return {"wp": wp.upper(), "logs": logs}
 
+    _mine = {}
+
+    def my_cache_logs(self, wp):
+        logs = [dict(l) for l in self._mine.values() if l["wp"] == wp.upper()]
+        return {"wp": wp.upper(), "logs": logs}
+
+    def edit_log(self, ref, wp, log_type, text, date_str):
+        l = self._mine.get(ref.upper())
+        if not l:
+            from .gcbridge import GCError
+            raise GCError(422, "log_rejected", "Log not found")
+        l.update(type=log_type, text=text, date=date_str or l["date"])
+        return {"ok": True, "ref": ref.upper(), "wp": wp.upper(), "type": log_type, "date": l["date"]}
+
     def post_log(self, wp, log_type, text, date_str=None):
         entry = {
             "wp": wp.upper(),
@@ -152,4 +166,7 @@ class FakeBridge:
         os.makedirs(os.path.dirname(self._log_path), exist_ok=True)
         with open(self._log_path, "a") as f:
             f.write(json.dumps(entry) + "\n")
-        return {"ok": True, "wp": entry["wp"], "type": log_type, "date": entry["date"]}
+        ref = "GLFAKE" + str(len(self._mine) + 1)
+        self._mine[ref] = {"ref": ref, "wp": entry["wp"], "type": log_type, "text": text,
+                           "date": entry["date"], "author": "fake-user", "images": []}
+        return {"ok": True, "wp": entry["wp"], "type": log_type, "date": entry["date"], "log": ref}

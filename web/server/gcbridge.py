@@ -186,9 +186,37 @@ def _find_key(node, key):
 
 
 def _post_log_api(gc, wp, log_type, text, date):
-    """Post a log via gc.com's tRPC endpoint (what the website and current
-    c:geo use): GET /api/auth/csrf for a token, then POST a batch-wrapped
-    JSON body to web.logs.createGeocacheLog with a CSRF-Token header."""
+    """Create a log (web.logs.createGeocacheLog, referenceCode = GC code)."""
+    return _trpc_log(gc, "web.logs.createGeocacheLog", wp, wp, log_type, text, date)
+
+
+def _edit_log_api(gc, log_code, wp, log_type, text, date):
+    """Edit a log (web.logs.updateGeocacheLog, referenceCode = GL code),
+    same body as creating - ported from c:geo GCLogAPI.editLog."""
+    return _trpc_log(gc, "web.logs.updateGeocacheLog", log_code, wp, log_type, text, date)
+
+
+_GC_ALPHABET = "0123456789ABCDEFGHJKMNPQRTVWXYZ"
+
+
+def log_code_from_id(log_id):
+    """Numeric LogID -> GL reference code (the standard geocaching.com
+    reference-code scheme: hex below 0x10000, else base-31 with offset)."""
+    n = int(log_id)
+    if n < 0x10000:
+        return "GL" + format(n, "X")
+    n += 411120
+    out = ""
+    while n:
+        n, r = divmod(n, 31)
+        out = _GC_ALPHABET[r] + out
+    return "GL" + out
+
+
+def _trpc_log(gc, procedure, reference_code, wp, log_type, text, date):
+    """Shared tRPC call (what the website and current c:geo use):
+    GET /api/auth/csrf for a token, then POST a batch-wrapped JSON body
+    with a CSRF-Token header."""
     session = gc._session
     csrf_res = session.get(
         f"{GC_BASE}/api/auth/csrf",
@@ -205,7 +233,7 @@ def _post_log_api(gc, wp, log_type, text, date):
 
     body = {
         "0": {
-            "referenceCode": wp,
+            "referenceCode": reference_code,
             "body": {
                 "images": [],
                 "logDate": f"{date.isoformat()}T12:00:00",
@@ -218,7 +246,7 @@ def _post_log_api(gc, wp, log_type, text, date):
         }
     }
     res = session.post(
-        f"{GC_BASE}/api/live/v1/trpc/web.logs.createGeocacheLog",
+        f"{GC_BASE}/api/live/v1/trpc/{procedure}",
         params={"batch": "1"},
         data=json.dumps(body),
         headers={
@@ -484,6 +512,63 @@ class GCBridge:
                 raise _rate_limit_error(e) from e
             except errors.LoadError as e:
                 raise GCError(502, "logs_failed", f"Could not load logs for {wp}: {e}") from e
+
+        return self._call(run)
+
+    def my_cache_logs(self, wp):
+        """The signed-in user's own logs on one cache (logbook with sp=true,
+        as c:geo does), with GL codes so they can be edited."""
+        def run(gc):
+            try:
+                cache = gc.get_cache(wp.upper())
+                token = self._logbook_tokens.get(wp.upper())
+                if token:
+                    cache._logbook_token = token
+                res = gc._request(cache._urls["logbook"], params={
+                    "tkn": cache._logbook_token, "idx": 1, "num": 25, "decrypt": "true", "sp": "true",
+                }, expect="json")
+                try:
+                    self._logbook_tokens[wp.upper()] = cache._logbook_token
+                except Exception:  # noqa: BLE001
+                    pass
+            except errors.PMOnlyException as e:
+                raise GCError(403, "premium_only", f"{wp} is premium-only") from e
+            except errors.TooManyRequestsError as e:
+                raise _rate_limit_error(e) from e
+            except errors.LoadError as e:
+                raise GCError(502, "logs_failed", f"Could not load logs for {wp}: {e}") from e
+            if res.get("status") != "success":
+                raise GCError(502, "logs_failed", str(res.get("msg") or "logbook error"))
+            out = []
+            for ld in res.get("data") or []:
+                d = _raw_log_dict(ld)
+                if ld.get("LogID") is not None:
+                    d["ref"] = log_code_from_id(ld["LogID"])
+                d["wp"] = wp.upper()
+                out.append(d)
+            return {"wp": wp.upper(), "logs": out}
+
+        return self._call(run)
+
+    def edit_log(self, ref, wp, log_type, text, date_str):
+        if log_type not in ALLOWED_LOG_TYPES:
+            raise GCError(400, "bad_log_type", f"Unsupported log type {log_type!r}")
+        if not text or not text.strip():
+            raise GCError(400, "empty_text", "Log text must not be empty")
+        if not ref or not ref.upper().startswith("GL"):
+            raise GCError(400, "bad_ref", "expected a GL log code")
+        try:
+            date = datetime.date.fromisoformat(date_str) if date_str else datetime.date.today()
+        except ValueError as e:
+            raise GCError(400, "bad_date", "date must be YYYY-MM-DD") from e
+
+        def run(gc):
+            try:
+                r = _edit_log_api(gc, ref.upper(), wp.upper(), ALLOWED_LOG_TYPES[log_type], text, date)
+            except errors.TooManyRequestsError as e:
+                raise _rate_limit_error(e) from e
+            return {"ok": True, "ref": r.get("log") or ref.upper(), "wp": wp.upper(),
+                    "type": log_type, "date": str(date)}
 
         return self._call(run)
 
