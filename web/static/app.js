@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.6';
+const APP_VERSION = '0.1.7';
 
 /* ---------------- i18n ---------------- */
 
@@ -62,6 +62,9 @@ const STR = {
     confirm_del_found: 'Delete {0} found caches from offline storage?',
     confirm_del_all: 'Delete all {0} saved caches from offline storage?',
     to_map: 'Map',
+    refresh_all: 'Refresh all', refreshing_n: 'Refreshing {0}/{1} — tap to stop',
+    refreshed_n: 'Refreshed {0} saved caches.', age_today: 'updated today',
+    age_days: '{0} d old', age_months: '{0} mo old', st_archived: 'archived', st_disabled: 'disabled',
     updating: 'updating…', loading: 'Loading…', no_desc: 'No description stored.', compass: 'Compass',
     navigate: 'Navigate', close: 'Close', mapy_nav: 'Navigate in Mapy.cz',
     gps_waiting: 'Waiting for GPS…', bearing: 'Bearing {0}°',
@@ -151,6 +154,9 @@ const STR = {
     confirm_del_found: 'Smazat {0} nalezených keší z offline úložiště?',
     confirm_del_all: 'Smazat všech {0} uložených keší z offline úložiště?',
     to_map: 'Mapa',
+    refresh_all: 'Aktualizovat', refreshing_n: 'Aktualizuji {0}/{1} — klepni pro zastavení',
+    refreshed_n: 'Aktualizováno {0} uložených keší.', age_today: 'aktuální',
+    age_days: 'stáří {0} d', age_months: 'stáří {0} měs.', st_archived: 'archivována', st_disabled: 'deaktivována',
     updating: 'aktualizuji…', loading: 'Načítám…', no_desc: 'Popis není uložen.', compass: 'Kompas',
     navigate: 'Navigace', close: 'Zavřít', mapy_nav: 'Navigovat v Mapy.cz',
     gps_waiting: 'Čekám na GPS…', bearing: 'Azimut {0}°',
@@ -1056,6 +1062,21 @@ function dirHTML(brg) {
       <path fill="currentColor" d="M12 3l6 15-6-4-6 4z"/></svg>${cardinal(brg)}</div>`;
 }
 
+const STALE_DAYS = 30;
+
+function savedAgeHTML(c) {
+  let html = '';
+  if (c.status === 'archived') html += `<span class="l-warn">⚠ ${T('st_archived')}</span>`;
+  else if (c.status && c.status !== 'enabled') html += `<span class="l-warn">⚠ ${T('st_disabled')}</span>`;
+  const ts = Date.parse(c.fetchedAt || '');
+  if (!Number.isNaN(ts)) {
+    const days = Math.floor((Date.now() - ts) / 86400000);
+    const txt = days < 1 ? T('age_today') : days < 60 ? T('age_days', days) : T('age_months', Math.floor(days / 30));
+    html += `<span class="${days >= STALE_DAYS ? 'l-stale' : ''}">${txt}</span>`;
+  }
+  return html;
+}
+
 function listRowHTML(c, dist, brg, deletable) {
   const t = typeInfo(c.type);
   return `
@@ -1067,6 +1088,7 @@ function listRowHTML(c, dist, brg, deletable) {
           <span>${esc(c.wp)}</span>
           <span>D${c.difficulty ?? '?'} T${c.terrain ?? '?'}</span>
           <span>${esc(c.size || '')}</span>
+          ${deletable ? savedAgeHTML(c) : ''}
         </div>
       </div>
       <div class="li-right">
@@ -1632,6 +1654,54 @@ function closeSheet() { $('sheet').classList.add('hidden'); }
 /* ---------------- bulk area save (c:geo "store offline") ---------------- */
 
 const bulk = { running: false, cancel: false };
+
+const srefresh = { running: false, cancel: false };
+
+/* Re-download every saved cache (oldest copy first), bypassing the server's
+   short-term cache. Same patient pacing / rate-limit waits as bulk save. */
+async function refreshAllSaved() {
+  if (srefresh.running) { srefresh.cancel = true; return; }
+  const saved = ((await DB.allCaches()) || [])
+    .sort((a, b) => (Date.parse(a.fetchedAt || 0) || 0) - (Date.parse(b.fetchedAt || 0) || 0));
+  if (!saved.length) return;
+  srefresh.running = true; srefresh.cancel = false;
+  const btn = $('btn-refresh-saved');
+  let done = 0, failed = 0;
+  const label = (txt) => { btn.textContent = txt; };
+  for (const old of saved) {
+    if (srefresh.cancel) break;
+    let attempts = 0;
+    for (;;) {
+      if (srefresh.cancel) break;
+      label(T('refreshing_n', done + 1, saved.length));
+      try {
+        const fresh = await api(`/api/cache/${old.wp}?fresh=1`);
+        // keep what only the phone knows
+        if (old.found || localFinds().has(old.wp)) fresh.found = true;
+        if (old.recentLogs && !fresh.recentLogs) fresh.recentLogs = old.recentLogs;
+        await DB.saveCache(fresh);
+        done++;
+        break;
+      } catch (e) {
+        if (e.status === 429 && attempts < 5) {
+          attempts++;
+          const floor = window.__bulkFloor || 30;
+          const wait = Math.ceil(Math.max(e.retryAfter || 60, floor) + attempts * (floor / 2));
+          for (let s = wait; s > 0 && !srefresh.cancel; s--) {
+            label(T('rate_pause', s, done, saved.length));
+            await new Promise((r) => setTimeout(r, 1000));
+          }
+        } else { failed++; break; }
+      }
+    }
+    if (done % 5 === 0) refreshSaved();      // show progress in the list
+    await new Promise((r) => setTimeout(r, (window.__bulkPace ?? 1500) + Math.floor(Math.random() * (window.__bulkPace ?? 1500))));
+  }
+  srefresh.running = false;
+  label('✓ ' + T('refreshed_n', done) + (failed ? T('failed_n', failed) : ''));
+  setTimeout(() => { if (!srefresh.running) label(T('refresh_all')); }, 5000);
+  refreshSaved();
+}
 
 async function saveArea() {
   if (bulk.running) { bulk.cancel = true; return; }
@@ -2252,6 +2322,7 @@ async function boot() {
   $('btn-live').onclick = () => setLive(!state.live);
   $('btn-nearest').onclick = nearestUnfound;
   $('btn-gpx').onclick = exportSavedGPX;
+  $('btn-refresh-saved').onclick = refreshAllSaved;
   $('btn-del-found').onclick = async () => {
     const found = (state.savedCaches || []).filter((c) => c.found);
     if (!found.length || !confirm(T('confirm_del_found', found.length))) return;
