@@ -29,7 +29,7 @@ log = logging.getLogger("main")
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", WEB_DIR / "data"))
 FAKE = os.environ.get("GC_FAKE", "") not in ("", "0", "false")
-SERVER_VERSION = "0.1.9"
+SERVER_VERSION = "0.1.10"
 
 from .gcbridge import GCBridge, GCError  # noqa: E402
 from .fakegc import FakeBridge  # noqa: E402

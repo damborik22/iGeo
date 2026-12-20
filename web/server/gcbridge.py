@@ -242,6 +242,15 @@ def _post_log_api(gc, wp, log_type, text, date):
         raise GCError(502, "log_failed", "Unexpected non-JSON response when posting log") from e
     ref = _find_key(payload, "logReferenceCode")
     if not ref:
+        # gc.com answers HTTP 200 with the real status inside the tRPC payload
+        status = _find_key(payload, "statusCode")
+        reason = str(_find_key(payload, "errorMessage") or _find_key(payload, "statusMessage") or "")
+        low = reason.lower()
+        if "duplicate" in low and "found" in low.replace(" ", ""):
+            raise GCError(409, "already_found", "Cache already logged as found")
+        if isinstance(status, int) and 400 <= status < 500:
+            clean = reason.split(";")[-1].strip() if ";" in reason else reason
+            raise GCError(422, "log_rejected", clean[:200] or "Log rejected by geocaching.com")
         raise GCError(502, "log_failed",
                       f"No logReferenceCode in response: {json.dumps(payload)[:200]}")
     return {"ok": True, "wp": wp, "log": ref, "via": "api"}
@@ -501,6 +510,8 @@ class GCBridge:
             except errors.TooManyRequestsError as e:
                 raise _rate_limit_error(e) from e
             except GCError as e:
+                if e.code in ("already_found", "log_rejected"):
+                    raise                      # gc.com said no: don't try the old form path
                 api_error = e.message
             except Exception as e:  # noqa: BLE001 - anything else falls back too
                 api_error = str(e)

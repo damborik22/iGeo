@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.9';
+const APP_VERSION = '0.1.10';
 
 /* ---------------- i18n ---------------- */
 
@@ -66,6 +66,17 @@ const STR = {
     refreshed_n: 'Refreshed {0} saved caches.', age_today: 'updated today',
     age_days: '{0} d old', age_months: '{0} mo old', st_archived: 'archived', st_disabled: 'disabled',
     app_ver: 'app', server_ver: 'server', ver_mismatch: 'versions differ – restart the app (close it fully and reopen)',
+    tech_details: 'Technical details',
+    err_network: 'No connection to your server. Check signal and that Tailscale is on.',
+    err_already_found: 'You have already logged this cache as found on geocaching.com.',
+    err_log_rejected: 'geocaching.com did not accept the log: {0}',
+    err_rate_limited: 'geocaching.com is limiting requests right now. Try again in a minute.',
+    err_premium: 'This is a Premium-only cache; it needs a Premium account.',
+    err_login: 'Could not sign in to geocaching.com. Check the username and password in the server .env file.',
+    err_gc_failed: 'geocaching.com did not answer as expected. Try again later.',
+    err_server: 'Something went wrong on your server. Try again later.',
+    err_generic: 'Something went wrong. Try again.',
+    queued_server_friendly: 'The log could not be sent right now. It is saved and will be sent automatically.',
     updating: 'updating…', loading: 'Loading…', no_desc: 'No description stored.', compass: 'Compass',
     navigate: 'Navigate', close: 'Close', mapy_nav: 'Navigate in Mapy.cz',
     gps_waiting: 'Waiting for GPS…', bearing: 'Bearing {0}°',
@@ -159,6 +170,17 @@ const STR = {
     refreshed_n: 'Aktualizováno {0} uložených keší.', age_today: 'aktuální',
     age_days: 'stáří {0} d', age_months: 'stáří {0} měs.', st_archived: 'archivována', st_disabled: 'deaktivována',
     app_ver: 'aplikace', server_ver: 'server', ver_mismatch: 'verze se liší – restartuj aplikaci (úplně zavřít a znovu otevřít)',
+    tech_details: 'Technické podrobnosti',
+    err_network: 'Bez spojení se serverem. Zkontroluj signál a zapnutý Tailscale.',
+    err_already_found: 'Tuhle keš už máš na geocaching.com zalogovanou jako nalezenou.',
+    err_log_rejected: 'geocaching.com log nepřijal: {0}',
+    err_rate_limited: 'geocaching.com teď omezuje požadavky. Zkus to za chvíli.',
+    err_premium: 'Tahle keš je jen pro Premium členy.',
+    err_login: 'Přihlášení ke geocaching.com selhalo. Zkontroluj jméno a heslo v souboru .env na serveru.',
+    err_gc_failed: 'geocaching.com neodpověděl, jak má. Zkus to později.',
+    err_server: 'Na tvém serveru se něco pokazilo. Zkus to později.',
+    err_generic: 'Něco se nepovedlo. Zkus to znovu.',
+    queued_server_friendly: 'Log teď nešel odeslat. Je uložený a odešle se automaticky.',
     updating: 'aktualizuji…', loading: 'Načítám…', no_desc: 'Popis není uložen.', compass: 'Kompas',
     navigate: 'Navigace', close: 'Zavřít', mapy_nav: 'Navigovat v Mapy.cz',
     gps_waiting: 'Čekám na GPS…', bearing: 'Azimut {0}°',
@@ -310,6 +332,23 @@ function loadFilters() {
 }
 function saveFilters() { localStorage.setItem('filters', JSON.stringify(state.filters)); }
 
+/* One short, human sentence for any error; the raw text is kept for a
+   collapsible "technical details" line. */
+function friendlyError(e) {
+  const c = e && e.code;
+  const key = {
+    network: 'err_network', already_found: 'err_already_found', log_rejected: 'err_log_rejected',
+    rate_limited: 'err_rate_limited', premium_only: 'err_premium', login_failed: 'err_login',
+    bbox_too_large: 'zoom_in', load_failed: 'err_gc_failed', log_failed: 'err_gc_failed',
+    logs_failed: 'err_gc_failed', no_offline_map: 'osm_server_missing',
+  }[c] || ((e && e.status >= 500) ? 'err_server' : 'err_generic');
+  return T(key, e && e.message ? e.message : '');
+}
+
+function errorHTML(e) {
+  return `${esc(friendlyError(e))}<details class="err-details"><summary>${T('tech_details')}</summary>${esc(e && e.message || '')}</details>`;
+}
+
 async function api(path, opts, timeoutMs = 20000) {
   // Abort instead of hanging: offline with the VPN toggled on, fetches can
   // otherwise stall for minutes and make the app look dead in the field.
@@ -318,6 +357,10 @@ async function api(path, opts, timeoutMs = 20000) {
   let res;
   try {
     res = await fetch(path, { ...opts, signal: ctrl.signal });
+  } catch (e) {
+    const err = new Error(e.name === 'AbortError' ? 'timeout' : (e.message || 'network error'));
+    err.code = 'network';
+    throw err;
   } finally {
     clearTimeout(timer);
   }
@@ -329,6 +372,7 @@ async function api(path, opts, timeoutMs = 20000) {
     const err = new Error(msg);
     err.status = res.status;
     err.retryAfter = (body && body.detail && body.detail.retryAfter) || 0;
+    err.code = (body && body.detail && body.detail.code) || `http_${res.status}`;
     throw err;
   }
   return body;
@@ -766,7 +810,7 @@ async function runSearch() {
     }
   } catch (e) {
     state.lastBboxKey = '';
-    showBanner(T('search_failed', e.message), 4000);
+    showBanner(T('search_failed', friendlyError(e)), 4000);
   } finally {
     $('search-spinner').classList.add('hidden');
   }
@@ -1316,7 +1360,7 @@ async function openDetail(wp, isRetry) {
     }
     if (e.status === 429 && !isRetry) return rateLimitRetry(wp, e.retryAfter || 30);
     $('sheet-content').innerHTML =
-      `<p class="error-text" style="padding:16px">${esc(T('could_not_load', wp, e.message))}</p>`;
+      `<p class="error-text" style="padding:16px">${esc(T('could_not_load', wp, ''))}<br>${errorHTML(e)}</p>`;
     return;
   }
   // user closed the sheet or opened another cache meanwhile
@@ -1562,7 +1606,7 @@ async function loadLogs(d, flags) {
     $('logs-meta').innerHTML = logsSummary(d.recentLogs);
     if (flags.saved) await DB.saveCache(d);  // keep offline copy in sync
   } catch (e) {
-    body.innerHTML = `<p class="error-text">${T('logs_failed', esc(e.message))}</p>`;
+    body.innerHTML = `<p class="error-text">${errorHTML(e)}</p>`;
   }
 }
 
@@ -1622,8 +1666,14 @@ async function submitLog(wp) {
     status.textContent = T('log_posted');
     $('log-text').value = '';
   } catch (e) {
-    if (e.status && e.status < 500 && e.status !== 429) {
-      status.textContent = T('log_rejected', e.message);
+    if (e.code === 'already_found') {
+      // gc.com already has a find from you: that is good news, not an error
+      await finishDraft();
+      markFoundLocally(wp);
+      status.innerHTML = '☺ ' + esc(T('err_already_found'));
+      $('log-text').value = '';
+    } else if (e.status && e.status < 500 && e.status !== 429) {
+      status.innerHTML = errorHTML(e);
     } else {
       await finishDraft();   // the queued entry replaces the draft
       if (FOUND_TYPES.has(entry.type)) markFoundLocally(wp);   // found, even if not uploaded yet
@@ -1635,7 +1685,8 @@ async function submitLog(wp) {
       } else if (e.status === 429) {
         status.textContent = T('queued_busy');
       } else if (e.status >= 500) {
-        status.textContent = T('queued_server', e.message);
+        status.innerHTML = esc(T('queued_server_friendly'))
+          + `<details class="err-details"><summary>${T('tech_details')}</summary>${esc(e.message)}</details>`;
       } else {
         status.textContent = T('queued_offline');
       }
@@ -1892,9 +1943,12 @@ async function flushPending() {
         await DB.deletePending(entry.id);
         if (FOUND_TYPES.has(entry.type)) markFoundLocally(entry.wp);
       } catch (e) {
-        if (e.status && e.status < 500 && e.status !== 429) {
+        if (e.code === 'already_found') {
+          await DB.deletePending(entry.id);   // nothing to do: the find is already on gc.com
+          markFoundLocally(entry.wp);
+        } else if (e.status && e.status < 500 && e.status !== 429) {
           await DB.deletePending(entry.id);
-          showBanner(T('queued_rejected', entry.wp, e.message), 5000);
+          showBanner(`${entry.wp}: ${friendlyError(e)}`, 6000);
         }
       }
     }
