@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.7';
+const APP_VERSION = '0.1.8';
 
 /* ---------------- i18n ---------------- */
 
@@ -1059,7 +1059,7 @@ function dirHTML(brg) {
   if (brg == null) return '';
   return `<div class="l-dir">
     <svg viewBox="0 0 24 24" width="11" height="11" style="transform:rotate(${Math.round(brg)}deg)">
-      <path fill="currentColor" d="M12 3l6 15-6-4-6 4z"/></svg>${cardinal(brg)}</div>`;
+      <path fill="currentColor" d="M12 1 20 10h-5.5v13h-5V10H4z"/></svg>${cardinal(brg)}</div>`;
 }
 
 const STALE_DAYS = 30;
