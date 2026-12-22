@@ -40,3 +40,9 @@ web/data/
 web/.venv/
 __pycache__/
 *.pyc
+
+## iPhone app: generated
+ios/App/www/
+ios/*.xcodeproj/
+ios/build/
+ios/App/Info.plist

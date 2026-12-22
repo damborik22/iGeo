@@ -241,7 +241,8 @@ const LANG = (() => {
 })();
 
 function T(key, ...args) {
-  let s = (STR[LANG] && STR[LANG][key]) ?? STR.en[key] ?? key;
+  const own = window.GCNative && window.GCNative.strings[LANG][key];
+  let s = own ?? (STR[LANG] && STR[LANG][key]) ?? STR.en[key] ?? key;
   args.forEach((a, i) => { s = s.replaceAll(`{${i}}`, a); });
   return s;
 }
@@ -370,6 +371,7 @@ function errorHTML(e) {
 }
 
 async function api(path, opts, timeoutMs = 20000) {
+  if (window.GCNative) return window.GCNative.api(path, opts);   // iPhone app: no server
   // Abort instead of hanging: offline with the VPN toggled on, fetches can
   // otherwise stall for minutes and make the app look dead in the field.
   const ctrl = new AbortController();
@@ -708,13 +710,22 @@ function pinIcon(c) {
   return L.divIcon({ className: '', html, iconSize: [28, 38], iconAnchor: [14, 37], popupAnchor: [0, -34] });
 }
 
+// Handler sits on the element itself: iOS Safari does not deliver taps on
+// plain elements to delegated (document-level) listeners.
+function calloutElement(c) {
+  const box = document.createElement('div');
+  box.innerHTML = calloutHTML(c);
+  const card = box.firstElementChild;
+  card.onclick = () => { state.map.closePopup(); openDetail(c.wp); };
+  return card;
+}
+
 function calloutHTML(c) {
   const t = typeInfo(c.type);
   const here = herePos();
   const dist = here && c.lat != null ? fmtDist(distanceM(here, c)) : null;
   return `
-    <div class="callout-card" data-wp="${esc(c.wp)}"
-         onclick="state.map.closePopup(); openDetail(this.dataset.wp)">
+    <div class="callout-card" data-wp="${esc(c.wp)}">
       <div class="callout-head">
         <div class="co-name">${esc(c.name)}</div>
         <div class="co-type-badge" style="background:${t.color}">${c.found ? '☺' : t.glyph}</div>
@@ -766,10 +777,6 @@ function initMap() {
   });
   state.map.on('dragstart', () => setFollow(false));
   installDoubleTapZoom();
-  // Card tap opens the detail via an inline onclick baked into calloutHTML:
-  // it survives setPopupContent re-renders, and unlike document-level click
-  // delegation it also works on iOS Safari, which does not dispatch bubbling
-  // clicks for plain non-interactive elements.
   scheduleSearch();
 }
 
@@ -964,7 +971,7 @@ function applyFilters() {
     if (show && !existing) {
       const m = L.marker([c.lat, c.lon], { icon: pinIcon(c) })
         // callout built lazily on open: always current, and no per-pan cost
-        .bindPopup(() => calloutHTML(state.cacheData.get(wp) || c),
+        .bindPopup(() => calloutElement(state.cacheData.get(wp) || c),
           { className: 'callout', closeButton: false, maxWidth: 300 });
       m._sig = pinSig(c);
       m._ll = `${c.lat},${c.lon}`;
@@ -2464,6 +2471,7 @@ async function refreshStatus() {
   } catch (e) {
     html = `<span class="error-text">${T('server_unreachable', esc(e.message))}</span>`;
   }
+  if (window.GCNative) { card.innerHTML = html; window.GCNative.renderSettings(card); return; }
   const sv = state.config && state.config.serverVersion;
   const mismatch = sv && sv !== APP_VERSION;
   card.innerHTML = `${html}<div class="note">${T('app_ver')} v${APP_VERSION} · ${T('server_ver')} ${sv ? 'v' + sv : '?'}`
@@ -2640,6 +2648,7 @@ async function boot() {
   $('btn-osm-build').onclick = buildOfflineMapOnServer;
   refreshBaseMapButton();
   $('btn-clear-tiles').onclick = () => {
+    if (window.GCNative) { window.GCNative.clearTiles().then(() => showBanner(T('tiles_cleared'), 2000)); return; }
     if (navigator.serviceWorker.controller) {
       navigator.serviceWorker.controller.postMessage({ type: 'clear-tiles' });
       showBanner(T('tiles_cleared'), 2000);

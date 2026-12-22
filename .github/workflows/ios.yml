@@ -1,0 +1,88 @@
+name: iPhone app
+
+# Every change: compile and run it in a simulator.
+# On master, once the Apple secrets exist: also upload to TestFlight.
+on:
+  workflow_dispatch:
+  push:
+    paths: ["ios/**", "web/static/**", ".github/workflows/ios.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: sh ios/build-web.sh && cd ios && xcodegen generate
+      - name: Build for simulator
+        working-directory: ios
+        run: |
+          xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build -quiet
+      - name: Run in simulator
+        working-directory: ios
+        run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=[x for v in json.load(sys.stdin)['devices'].values() for x in v if x['name'].startswith('iPhone')]
+          print(d[0]['udid'])")
+          xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID" -b
+          xcrun simctl spawn "$ID" defaults write -g AppleLanguages -array cs
+          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/iGeo.app
+          xcrun simctl privacy "$ID" grant location cz.damborik.igeo || true
+          SIMCTL_CHILD_SELFTEST=1 xcrun simctl launch --console-pty "$ID" cz.damborik.igeo > app.log 2>&1 &
+          for i in $(seq 1 24); do sleep 5; grep -q SELFTEST app.log && break; done
+          xcrun simctl io "$ID" screenshot screen.png
+          grep SELFTEST app.log || { tail -40 app.log; exit 1; }
+          grep -q '"map":true' app.log && grep -q '"db":true' app.log && grep -q '"csp":"on"' app.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: simulator, path: "ios/screen.png\nios/app.log", if-no-files-found: ignore }
+
+  testflight:
+    needs: check
+    if: github.ref == 'refs/heads/master'
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - id: ready
+        run: |
+          if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "yes=1" >> "$GITHUB_OUTPUT"
+          else echo "::notice::Apple secrets not set yet - skipping TestFlight upload"; fi
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.yes
+      - if: steps.ready.outputs.yes
+        run: brew install xcodegen && sh ios/build-web.sh && cd ios && xcodegen generate
+      - name: Archive, sign and upload
+        if: steps.ready.outputs.yes
+        working-directory: ios
+        run: |
+          KEY="$RUNNER_TEMP/key.p8"; printf '%s\n' "$ASC_KEY_P8" > "$KEY"; trap 'rm -f "$KEY"' EXIT
+          xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath build/iGeo.xcarchive CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO archive -quiet
+          cat > build/export.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>testFlightInternalTestingOnly</key><true/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/iGeo.xcarchive -exportPath build/out -exportOptionsPlist build/export.plist \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"

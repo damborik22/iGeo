@@ -1,0 +1,112 @@
+/* Drives the assembled app (ios/App/www) in Chromium with a fake native side
+ * that replays recorded geocaching.com pages.
+ * Run: sh ios/build-web.sh && CASES_OUT=/tmp/c.json python3 ios/tests/parity.py && node ios/tests/app.js /tmp/c.json */
+const { chromium } = require('playwright');
+const fs = require('fs'); const http = require('http'); const path = require('path');
+const cases = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const www = path.join(__dirname, '../App/www');
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+let failed = 0; let tiles = 0;
+const check = (name, ok, extra = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${extra}`); };
+const server = http.createServer((q, r) => {
+  const p = decodeURIComponent(q.url.split('?')[0]);
+  if (p.startsWith('/__tile/')) { tiles++; r.writeHead(200, { 'Content-Type': 'image/png' }); return r.end(PNG); }
+  const f = path.join(www, p === '/' ? 'index.html' : p);
+  if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
+  const t = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' }[path.extname(f)];
+  r.writeHead(200, { 'Content-Type': t || 'application/octet-stream' }); return r.end(fs.readFileSync(f));
+});
+
+const pick = (kind, file) => cases.find((c) => c.kind === kind && c.file.startsWith(file)).body;
+const search = JSON.parse(cases.filter((c) => c.kind === 'search').map((c) => c.body).sort((a, b) => b.length - a.length)[0]);
+const at = search.results.find((r) => r.postedCoordinates && r.geocacheType === 2 && !r.userFound);
+search.results = [at]; search.total = 1; at.code = 'GC9HJ2J';
+const evil = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script><a href="javascript:window.pwned=1">x</a>';
+const detail = pick('detail', 'cache_hint_lazy_loading').replace(/(id="ctl00_ContentBody_LongDescription"[^>]*>)/, `$1${evil}`);
+
+const n = { mode: 'ok', calls: [], posts: [] };
+const reply = (status, body, url, headers = {}) => ({ status, body: typeof body === 'string' ? body : JSON.stringify(body), url, headers });
+function native({ name, args }) {
+  n.calls.push(name);
+  if (name === 'isSignedIn') return n.mode !== 'signedout';
+  if (name === 'signIn') { n.mode = 'ok'; return true; }
+  if (name === 'appInfo') return { version: '0.2.0', build: '1' };
+  if (name !== 'http') return true;
+  const { url } = args;
+  if (n.mode === 'offline') throw new Error('The Internet connection appears to be offline.');
+  if (n.mode === 'signedout') return reply(200, '<html></html>', 'https://www.geocaching.com/account/signin?returnUrl=x');
+  if (n.mode === 'limit') return reply(429, '', url, { 'x-rate-limit-reset': '20' });
+  if (url.includes('/dashboard')) return reply(200, '{"username":"tester","findCount": 321,', url);
+  if (url.includes('search/v2')) return reply(200, search, url);
+  if (url.includes('cache_details')) return reply(200, detail, url);
+  if (url.includes('geocache.logbook')) return reply(200, pick('logbook', ''), url);
+  if (url.includes('/auth/csrf')) return reply(200, { csrfToken: 'tok' }, url);
+  if (url.includes('trpc')) {
+    n.posts.push(args);
+    if (n.mode === 'dup') return reply(200, [{ result: { data: { statusCode: 422, errorMessage: 'Failed to post log from geocache service; Cannot log duplicate FoundIt on same geocache.' } } }], url);
+    return reply(200, [{ result: { data: { logReferenceCode: 'GLTEST1' } } }], url);
+  }
+  return reply(404, '', url);
+}
+
+(async () => {
+  await new Promise((r) => server.listen(8790, r));
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, locale: 'cs-CZ', colorScheme: 'dark' });
+  await ctx.exposeFunction('__native', (m) => { try { return { ok: native(m) }; } catch (e) { return { err: e.message }; } });
+  const { latitude: lat, longitude: lon } = at.postedCoordinates;
+  await ctx.addInitScript(({ la, lo }) => {
+    window.webkit = { messageHandlers: { native: { postMessage: async (m) => { const r = await window.__native(m); if (r.err) throw new Error(r.err); return r.ok; } } } };
+    if (!localStorage.getItem('lastView')) localStorage.setItem('lastView', JSON.stringify({ lat: la, lon: lo, z: 15 }));
+  }, { la: lat, lo: lon });
+  const page = await ctx.newPage(); const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('http://127.0.0.1:8790/'); await page.waitForTimeout(2200);
+  check('pin from search', await page.locator('.pin-wrap').count() === 1);
+  check('tiles come from the phone store', tiles > 0, `(${tiles})`);
+  await page.locator('.pin-wrap').first().click(); await page.waitForTimeout(400);
+  await page.locator('.callout-card').click(); await page.waitForTimeout(900);
+  check('detail opens from callout', /GC9HJ2J/.test(await page.locator('#sheet-code').innerText()), await page.locator('.dhead h2').innerText());
+  check('hint present', await page.locator('#row-hint').count() === 1);
+  await page.click('#row-desc'); await page.waitForTimeout(300);
+  check('hostile description is inert', await page.evaluate(() => window.pwned === undefined
+    && !document.querySelector('#body-desc script, #body-desc [onerror], #body-desc a[href^="javascript"]')));
+  await page.click('#row-desc'); await page.click('#row-logs'); await page.waitForTimeout(700);
+  check('recent logs', await page.locator('#body-logs .log-entry').count() > 0);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await page.click('#d-log-btn'); await page.fill('#log-text', 'Díky za keš!'); await page.click('#log-submit'); await page.waitForTimeout(700);
+  const sent = n.posts[0];
+  check('log request', sent && sent.url.includes('web.logs.createGeocacheLog?batch=1') && sent.headers['CSRF-Token'] === 'tok'
+    && JSON.parse(sent.body)[0].referenceCode === 'GC9HJ2J' && JSON.parse(sent.body)[0].body.logText === 'Díky za keš!');
+  check('cache marked found', await page.evaluate(() => state.cacheData.get('GC9HJ2J').found));
+  await page.fill('#log-text', 'Díky za keš!'); await page.click('#log-submit'); await page.waitForTimeout(500);
+  check('identical log is not sent twice', n.posts.length === 1);
+  n.mode = 'dup'; await page.fill('#log-text', 'jiný text'); await page.click('#log-submit'); await page.waitForTimeout(500);
+  check('duplicate find', /už máš/.test(await page.locator('#log-status').innerText()));
+  n.mode = 'offline'; await page.fill('#log-text', 'bez signálu'); await page.click('#log-submit'); await page.waitForTimeout(500);
+  check('offline log is queued', await page.evaluate(async () => (await DB.pendingLogs()).length) === 1, await page.locator('#log-status').innerText());
+  await page.click('#sheet-close');
+  n.mode = 'ok'; await page.click('[data-tab="tab-logs"]'); await page.waitForTimeout(300);
+  await page.locator('#logs-sent li').first().click(); await page.fill('#edit-text', 'Upraveno'); await page.click('#edit-save'); await page.waitForTimeout(500);
+  const edit = n.posts[n.posts.length - 1];
+  check('edit log', edit.url.includes('updateGeocacheLog') && JSON.parse(edit.body)[0].referenceCode === 'GLTEST1');
+  await page.click('#sheet-close');
+  // GPS + compass pushed from Swift
+  await page.evaluate(([la, lo]) => { openCompass({ wp: 'GC9HJ2J', name: 'Test', lat: la, lon: lo }); GCNative.onLocation({ lat: la - 0.009, lon: lo, acc: 5, alt: 0, t: Date.now() }); GCNative.onHeading(90); }, [lat, lon]);
+  await page.waitForTimeout(300);
+  check('compass', /1\.0 km/.test(await page.locator('#compass-distance').innerText()) && /rotate\(-(90|89\.\d+)deg\)/.test(await page.locator('#compass-dial').getAttribute('style')), await page.locator('#compass-distance').innerText());
+  await page.click('#compass-lock'); await page.waitForTimeout(200);
+  check('lock keeps the screen on', n.calls.includes('keepAwake'));
+  await page.evaluate(() => { unlockCompass(); closeCompass(); });
+  await page.click('[data-tab="tab-settings"]'); await page.waitForTimeout(700);
+  check('settings: signed in', /tester/.test(await page.locator('#status-card').innerText()) && /321/.test(await page.locator('#status-card').innerText()));
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-settings.png') });
+  n.mode = 'signedout'; await page.click('[data-tab="tab-saved"]'); await page.click('[data-tab="tab-settings"]'); await page.waitForTimeout(700);
+  check('settings: signed out offers sign-in', /Přihlásit/.test(await page.locator('#nat-account').innerText()));
+  await page.click('#nat-account'); await page.waitForTimeout(2000);
+  check('sign-in reloads and works', n.calls.includes('signIn') && await page.locator('.pin-wrap').count() >= 1);
+  n.mode = 'limit'; const e = await page.evaluate(() => GCNative.api('/api/cache/GC9HJ2J?fresh=1').catch((x) => ({ code: x.code, s: x.status, r: x.retryAfter })));
+  check('rate limit carries the wait time', e.code === 'rate_limited' && e.r === 25);
+  check('no JS errors', !errors.length, errors.join(' | '));
+  await browser.close(); server.close(); process.exit(failed ? 1 : 0);
+})();
