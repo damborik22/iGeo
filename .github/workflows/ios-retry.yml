@@ -50,9 +50,10 @@ jobs:
             if [ "$BRANCH" != "$DEFAULT_BRANCH" ] && ! gh api "repos/$GH_REPO/git/ref/heads/$BRANCH" --silent; then
               echo "The branch is gone"; exit 0
             fi
-            attempt=$(gh api "$RUN" --jq .run_attempt)
-            gh api -X POST "$RUN/rerun" --silent
-            until [ "$(gh api "$RUN" --jq "(.run_attempt > $attempt) and .status == \"completed\"")" = true ]; do sleep 60; done
+            # refused if somebody started it by hand meanwhile: then just follow that try
+            gh api -X POST "$RUN/rerun" --silent || echo "Not started here"
+            sleep 60
+            until [ "$(gh api "$RUN" --jq .status)" = completed ]; do sleep 60; done
           done
           if dropped; then echo "::error::No Mac was free in 5 tries"; exit 1; fi
 
