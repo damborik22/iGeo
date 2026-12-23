@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.13';
+const APP_VERSION = '0.1.14';
 
 /* ---------------- i18n ---------------- */
 
@@ -120,6 +120,12 @@ const STR = {
     place_search_failed: 'Place search failed: {0}', no_places: 'No places found.',
     could_not_load: 'Could not load {0}: {1}', everything_saved: 'Everything in view is already saved.',
     no_match_filter: 'No caches in view match your filter.',
+    queued_signin: 'You are signed out of geocaching.com. The log is saved and will be sent after you sign in.',
+    kept_as_draft: 'The log is kept as a draft in Logs, so you can fix it.',
+    log_not_saved: 'The log could not be saved for later. Your text stays here; try again.',
+    too_many: 'Only 200 caches are shown here. Zoom in to see them all.',
+    tiles_missing: ' {0} map tiles could not be stored.',
+    basemap_failed: 'The base map is not complete ({0} tiles stored). Check your signal and the Mapy.com key, then try again.',
   },
   cs: {
     seg_map: 'Mapa', seg_list: 'Seznam', tab_live: 'Živě', tab_saved: 'Uloženo', tab_settings: 'Nastavení',
@@ -229,6 +235,12 @@ const STR = {
     place_search_failed: 'Hledání místa selhalo: {0}', no_places: 'Nic nenalezeno.',
     could_not_load: '{0} se nepodařilo načíst: {1}', everything_saved: 'Vše v zobrazení už je uloženo.',
     no_match_filter: 'Žádné keše v zobrazení neodpovídají filtru.',
+    queued_signin: 'Nejsi přihlášený ke geocaching.com. Log je uložený a odešle se po přihlášení.',
+    kept_as_draft: 'Log zůstal jako koncept v Lozích, můžeš ho opravit.',
+    log_not_saved: 'Log se nepodařilo uložit na později. Text tu zůstává, zkus to znovu.',
+    too_many: 'Tady se zobrazuje jen 200 keší. Přibliž mapu a uvidíš všechny.',
+    tiles_missing: ' {0} mapových dlaždic se nepodařilo uložit.',
+    basemap_failed: 'Základní mapa není kompletní (uloženo {0} dlaždic). Zkontroluj signál a klíč Mapy.com a zkus to znovu.',
   },
 };
 
@@ -418,6 +430,12 @@ function distanceM(from, to) {
   const df = toRad(to.lat - from.lat); const dl = toRad(to.lon - from.lon);
   const a = Math.sin(df / 2) ** 2 + Math.cos(f1) * Math.cos(f2) * Math.sin(dl / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+// Today where the user is; toISOString() would give the UTC day.
+function localDate(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 function fmtDist(m) {
@@ -864,6 +882,7 @@ async function runSearch() {
   state.covered = (state.covered || []).filter((c) => now - c.t < 10 * 60 * 1000);
   if (state.covered.some((c) => c.b.contains(b))) return;
   state.lastBboxKey = key;
+  const run = state.searchRun = (state.searchRun || 0) + 1;
 
   $('search-spinner').classList.remove('hidden');
   try {
@@ -871,16 +890,18 @@ async function runSearch() {
       `&sw_lat=${b.getSouth()}&sw_lon=${b.getWest()}&limit=200`);
     ingestCaches(data.caches);
     if (data.rateLimited) showBanner(T('rate_limited_some'), 4000);
+    else if ((data.total > 200 || data.caches.length >= 200) && run === state.searchRun) showBanner(T('too_many'), 4000);
     // complete (not truncated, not throttled) result: remember the box as covered
-    if (!data.rateLimited && data.caches.length < 200) {
+    if (!data.rateLimited && data.caches.length < 200 && !(data.total > 200)) {
       state.covered.push({ b: L.latLngBounds(b.getSouthWest(), b.getNorthEast()), t: now });
       if (state.covered.length > 30) state.covered.shift();
     }
   } catch (e) {
+    if (run !== state.searchRun) return;      // the map has moved on, a newer search is under way
     state.lastBboxKey = '';
     showBanner(T('search_failed', friendlyError(e)), 4000);
   } finally {
-    $('search-spinner').classList.add('hidden');
+    if (run === state.searchRun && !bulk.running) $('search-spinner').classList.add('hidden');
   }
 }
 
@@ -1461,7 +1482,7 @@ async function notifyLocal(c, dist) {
 
 async function openDetail(wp, isRetry) {
   const known = state.cacheData.get(wp);
-  const stored = await DB.getCache(wp);
+  const stored = await DB.getCache(wp).catch(() => undefined);
   const saved = !!stored;
   // Show what we already have immediately (offline copy, or the map summary),
   // then refresh from the server in the background.
@@ -1500,13 +1521,16 @@ async function openDetail(wp, isRetry) {
 
 function rerenderDetailPreservingUI(d, flags) {
   const open = [...document.querySelectorAll('#sheet-content .drow.open')].map((r) => r.id);
+  const holder = $('d-logform-holder');       // missing while the sheet still says "Loading"
   const form = $('log-text') ? {
-    type: logFormType, text: $('log-text').value, date: $('log-date').value,
+    id: logFormDraftId, type: logFormType, text: $('log-text').value, date: $('log-date').value,
+    status: $('log-status').innerHTML,
   } : null;
   const scroll = $('sheet-panel').scrollTop;
   renderDetail(d, flags);
   open.forEach((id) => { const r = $(id); if (r) r.click(); });
-  if (form) toggleLogForm(d, form);
+  if (form) { toggleLogForm(d, form); $('log-status').innerHTML = form.status; }
+  else if (holder) $('d-logform-holder').innerHTML = '';     // it was closed: keep it closed
   $('sheet-panel').scrollTop = scroll;
 }
 
@@ -1681,7 +1705,7 @@ function renderDetail(d, flags) {
   $('d-log-btn').onclick = () => toggleLogForm(d);
   $('d-compass').onclick = () => {
     closeSheet();
-    openCompass({ name: d.name, lat: d.lat, lon: d.lon });
+    openCompass({ wp: d.wp, name: d.name, lat: d.lat, lon: d.lon });
   };
   $('d-mapy').onclick = () => openInMapy(mapyRouteURL({ lat: d.lat, lon: d.lon }), d);
   $('d-mapy-show').onclick = () => openInMapy(mapyShowURL({ lat: d.lat, lon: d.lon }), d);
@@ -1708,9 +1732,8 @@ function renderDetail(d, flags) {
     refreshSaved();
   };
 
-  if (state.draftEdit && state.draftEdit.wp === d.wp) {
-    toggleLogForm(d, state.draftEdit);
-  }
+  const unfinished = savedForm(d.wp);
+  if (unfinished) toggleLogForm(d, unfinished);
 }
 
 function logsSummary(logs) {
@@ -1781,7 +1804,9 @@ function myLogEntryHTML(l, i) {
 let editType = 'found_it';
 
 function openLogEditor(log) {
-  editType = log.type && ['found_it', 'didnt_find_it', 'note'].includes(log.type) ? log.type : 'note';
+  const unsentKey = `edit:${log.ref}`;
+  const shown = { ...log, ...unsentTexts()[unsentKey] };
+  editType = ['found_it', 'didnt_find_it', 'note'].includes(shown.type) ? shown.type : 'note';
   openSheet(log.wp, `
     <div class="dhead"><h2>${esc(log.name || log.wp)}</h2>
       <div class="placed">${T('edit_log_title')} · ${esc(log.ref || '')}</div></div>
@@ -1791,8 +1816,8 @@ function openLogEditor(log) {
         <button data-t="didnt_find_it">DNF</button>
         <button data-t="note">${T('note')}</button>
       </div>
-      <input type="date" id="edit-date" value="${esc((log.date || '').slice(0, 10))}">
-      <textarea id="edit-text">${esc(htmlToText(log.text || ''))}</textarea>
+      <input type="date" id="edit-date" value="${esc((shown.date || '').slice(0, 10))}">
+      <textarea id="edit-text">${esc(htmlToText(shown.text || ''))}</textarea>
       <button class="btn" id="edit-save">${T('save_changes')}</button>
       <div class="note" id="edit-status"></div>
     </div></div>`);
@@ -1801,6 +1826,7 @@ function openLogEditor(log) {
     b.classList.toggle('sel', b.dataset.t === editType));
   holder.querySelectorAll('.logtypes button').forEach((b) => { b.onclick = () => { editType = b.dataset.t; sync(); }; });
   sync();
+  $('edit-text').oninput = () => keepUnsent(unsentKey, { type: editType, text: $('edit-text').value, date: $('edit-date').value });
   $('edit-save').onclick = async () => {
     const text = $('edit-text').value.trim();
     const status = $('edit-status');
@@ -1817,6 +1843,7 @@ function openLogEditor(log) {
       const upd = { ...(i >= 0 ? list[i] : { ref: log.ref, wp: log.wp, name: log.name, at: Date.now() }), type: editType, text, date };
       if (i >= 0) list[i] = upd; else list.unshift(upd);
       saveMyLogs(list);
+      keepUnsent(unsentKey, null);
       if (FOUND_TYPES.has(editType)) markFoundLocally(log.wp);
       status.textContent = T('log_saved');
       refreshLogsTab();
@@ -1837,7 +1864,7 @@ async function refreshLogsTab() {
       <div class="li-badge" style="background:${logInfo(p.type).c}">${logInfo(p.type).g}</div>
       <div class="li-main"><div class="l-name">${esc((c && c.name) || p.wp)}</div>
         <div class="l-sub">${p.draft ? `<span class="pl-draft">✎ ${T('draft')}</span>` : `<span>⏳ ${T('waiting')}</span>`}
-          <span>${esc(p.date || '')}</span><span>${esc((p.text || '').slice(0, 40))}</span></div></div>
+          <span>${esc(p.date || '')}</span><span>${esc(p.error || (p.text || '').slice(0, 40))}</span></div></div>
     </li>`;
   }).join('');
   $('logs-pending').querySelectorAll('li').forEach((li) => {
@@ -1866,10 +1893,33 @@ async function refreshLogsTab() {
 }
 
 let logFormType = 'found_it';
+let logFormDraftId = null;     // the queued draft being finished, if any
+
+/* What is typed is kept at once, until it is sent: closing the sheet, or iOS
+   closing the app, must not cost a half-written log. */
+function unsentTexts() {
+  try { return JSON.parse(localStorage.getItem('unsentTexts')) || {}; } catch { return {}; }
+}
+function keepUnsent(key, form) {
+  const all = unsentTexts();
+  delete all[key];
+  if (form && form.text.trim()) all[key] = form;
+  localStorage.setItem('unsentTexts', JSON.stringify(all));
+}
+const unsentLogKey = (wp, draftId) => (draftId == null ? wp : `${wp}#${draftId}`);
+
+// The unfinished log to show for this cache: a draft from the Logs tab, or typed text.
+function savedForm(wp) {
+  const draft = state.draftEdit && state.draftEdit.wp === wp ? state.draftEdit : null;
+  const typed = unsentTexts()[unsentLogKey(wp, draft && draft.id)];
+  return draft || typed ? { ...draft, ...typed } : null;
+}
 
 function toggleLogForm(d, draft) {
   const holder = $('d-logform-holder');
   if (holder.innerHTML && !draft) { holder.innerHTML = ''; return; }
+  draft = draft || savedForm(d.wp);
+  logFormDraftId = (draft && draft.id) ?? null;
   logFormType = (draft && draft.type) || 'found_it';
   holder.innerHTML = `
     <div class="rbody log-form">
@@ -1878,16 +1928,21 @@ function toggleLogForm(d, draft) {
         <button data-t="didnt_find_it" class="${logFormType === 'didnt_find_it' ? 'sel' : ''}">DNF</button>
         <button data-t="note" class="${logFormType === 'note' ? 'sel' : ''}">${T('note')}</button>
       </div>
-      <input type="date" id="log-date" value="${(draft && draft.date) || new Date().toISOString().slice(0, 10)}">
+      <input type="date" id="log-date" value="${(draft && draft.date) || localDate()}">
       <textarea id="log-text" placeholder="TFTC!">${draft ? esc(draft.text || '') : ''}</textarea>
       <button class="btn" id="log-submit">${T('submit_log')}</button>
-      <div class="note" id="log-status"></div>
+      <div class="note" id="log-status">${draft && draft.error ? esc(draft.error) : ''}</div>
     </div>`;
+  const key = unsentLogKey(d.wp, logFormDraftId);
+  const keep = () => keepUnsent(key, { type: logFormType, text: $('log-text').value, date: $('log-date').value });
+  $('log-text').oninput = keep;
+  $('log-date').onchange = keep;
   holder.querySelectorAll('.logtypes button').forEach((b) => {
     b.onclick = () => {
       holder.querySelectorAll('.logtypes button').forEach((x) => x.classList.remove('sel'));
       b.classList.add('sel');
       logFormType = b.dataset.t;
+      keep();
     };
   });
   $('log-submit').onclick = () => submitLog(d.wp);
@@ -1900,13 +1955,20 @@ async function submitLog(wp) {
     text: $('log-text').value.trim(),
     date: $('log-date').value,
   };
-  const status = $('log-status');
-  if (!entry.text) { status.textContent = T('write_text_first'); return; }
-  $('log-submit').disabled = true;
+  // Before the answer comes, the sheet may be drawn again or show another cache.
+  const first = { 'log-status': $('log-status'), 'log-text': $('log-text'), 'log-submit': $('log-submit') };
+  const el = (id) => ($('sheet-code').textContent === wp && $(id)) || first[id];
+  const draftId = logFormDraftId;
+  if (!entry.text) { el('log-status').textContent = T('write_text_first'); return; }
+  el('log-submit').disabled = true;
+  // the log is sent or safely queued: drop the draft and the typed text
   const finishDraft = async () => {
-    if (state.draftEdit && state.draftEdit.wp === wp) {
-      await DB.deletePending(state.draftEdit.id).catch(() => {});
-      state.draftEdit = null;
+    el('log-text').value = '';
+    keepUnsent(unsentLogKey(wp, draftId), null);
+    if (draftId != null) {
+      await DB.deletePending(draftId).catch(() => {});
+      if (state.draftEdit && state.draftEdit.id === draftId) state.draftEdit = null;
+      if (logFormDraftId === draftId) logFormDraftId = null;
       refreshPendingInfo();
     }
   };
@@ -1919,37 +1981,43 @@ async function submitLog(wp) {
     await finishDraft();
     if (!res.deduped) rememberMyLog(entry, res);
     if (FOUND_TYPES.has(entry.type)) markFoundLocally(wp);
-    status.textContent = T('log_posted');
-    $('log-text').value = '';
+    el('log-status').textContent = T('log_posted');
   } catch (e) {
     if (e.code === 'already_found') {
       // gc.com already has a find from you: that is good news, not an error
       await finishDraft();
       markFoundLocally(wp);
-      status.innerHTML = '☺ ' + esc(T('err_already_found'));
-      $('log-text').value = '';
-    } else if (e.status && e.status < 500 && e.status !== 429) {
-      status.innerHTML = errorHTML(e);
+      el('log-status').innerHTML = '☺ ' + esc(T('err_already_found'));
+    } else if (isRefusal(e)) {
+      el('log-status').innerHTML = errorHTML(e);
     } else {
+      let dup;
+      try {
+        const pending = (await DB.pendingLogs()) || [];
+        dup = pending.some((p) => !p.draft && logKey(p) === logKey(entry));
+        if (!dup) await DB.queueLog(entry);
+      } catch {
+        el('log-status').textContent = T('log_not_saved');
+        return;
+      }
       await finishDraft();   // the queued entry replaces the draft
       if (FOUND_TYPES.has(entry.type)) markFoundLocally(wp);   // found, even if not uploaded yet
-      const pending = (await DB.pendingLogs()) || [];
-      const dup = pending.some((p) => !p.draft && logKey(p) === logKey(entry));
-      if (!dup) await DB.queueLog(entry);
       if (dup) {
-        status.textContent = T('already_queued');
+        el('log-status').textContent = T('already_queued');
+      } else if (e.code === 'login_failed') {
+        el('log-status').textContent = T('queued_signin');
       } else if (e.status === 429) {
-        status.textContent = T('queued_busy');
+        el('log-status').textContent = T('queued_busy');
       } else if (e.status >= 500) {
-        status.innerHTML = esc(T('queued_server_friendly'))
+        el('log-status').innerHTML = esc(T('queued_server_friendly'))
           + `<details class="err-details"><summary>${T('tech_details')}</summary>${esc(e.message)}</details>`;
       } else {
-        status.textContent = T('queued_offline');
+        el('log-status').textContent = T('queued_offline');
       }
       refreshPendingInfo();
     }
   } finally {
-    $('log-submit').disabled = false;
+    el('log-submit').disabled = false;
   }
 }
 
@@ -1984,7 +2052,7 @@ async function refreshAllSaved() {
       if (srefresh.cancel) break;
       label(T('refreshing_n', done + 1, saved.length));
       try {
-        const fresh = await api(`/api/cache/${old.wp}?fresh=1`);
+        const fresh = await api(`/api/cache/${old.wp}?fresh=1`, { background: true });
         // keep what only the phone knows
         if (old.found || localFinds().has(old.wp)) fresh.found = true;
         if (old.recentLogs && !fresh.recentLogs) fresh.recentLogs = old.recentLogs;
@@ -2053,7 +2121,7 @@ async function saveArea() {
       if (bulk.cancel) break;
       pill.innerHTML = `<span class="pulse"></span>${T('saving_n', done + 1, queue.length)}`;
       try {
-        const detail = await api(`/api/cache/${c.wp}`);
+        const detail = await api(`/api/cache/${c.wp}`, { background: true });
         await DB.saveCache(detail);
         done++;
         break;
@@ -2075,7 +2143,8 @@ async function saveArea() {
 
   // offline map tiles for this area (current zoom .. 16)
   let tiles = 0;
-  if (!bulk.cancel) tiles = await prefetchTiles(b, pill);
+  let missing = 0;
+  if (!bulk.cancel) ({ done: tiles, missing } = await prefetchTiles(b, pill));
 
   bulk.running = false;
   pill.onclick = null;
@@ -2083,6 +2152,7 @@ async function saveArea() {
   pill.classList.add('hidden');
   let msg = bulk.cancel ? T('save_cancelled', done) : T('saved_n', done);
   if (tiles) msg += T('tiles_stored', tiles);
+  if (missing) msg += T('tiles_missing', missing);
   if (failed) msg += T('failed_n', failed);
   if (skippedCap) msg += T('skipped_cap', skippedCap, CAP);
   showBanner(msg, 6000);
@@ -2117,6 +2187,15 @@ function tileURLsFor(bounds, fromZ, toZ) {
 }
 
 const TILE_PREFETCH_CAP = 1500;
+const TILE_FAILS_IN_A_ROW = 8;      // no signal or a bad key: more tries are pointless
+
+// Loading a tile stores it. The answer is opaque when it comes through the service worker.
+async function storeTile(url) {
+  try {
+    const res = await fetch(url, { mode: 'no-cors' });
+    return res.ok || res.type === 'opaque';
+  } catch { return false; }
+}
 
 /* Whole-country base map: Czechia at z8-12 is ~2700 tiles (~35 MB) and gives
    a complete offline overview; street/trail detail comes from per-area saves. */
@@ -2135,19 +2214,19 @@ async function downloadBaseMap() {
   baseMap.running = true;
   baseMap.cancel = false;
   let done = 0;
+  let failed = 0;
+  let inARow = 0;
   const workers = Array.from({ length: 4 }, async () => {
-    while (urls.length && !baseMap.cancel) {
-      const url = urls.pop();
-      try { await fetch(url, { mode: 'no-cors' }); } catch { baseMap.cancel = true; break; }
-      done++;
+    while (urls.length && !baseMap.cancel && inARow < TILE_FAILS_IN_A_ROW) {
+      if (await storeTile(urls.pop())) { done++; inARow = 0; } else { failed++; inARow++; }
       if (done % 50 === 0) btn.textContent = T('basemap_progress', done);
     }
   });
   await Promise.all(workers);
   baseMap.running = false;
-  if (!baseMap.cancel) localStorage.setItem('czBaseMap', new Date().toISOString().slice(0, 10));
+  if (!baseMap.cancel && !failed) localStorage.setItem('czBaseMap', localDate());
   refreshBaseMapButton();
-  showBanner(baseMap.cancel ? T('basemap_cancelled', done) : T('basemap_stored', done), 5000);
+  showBanner(T(baseMap.cancel ? 'basemap_cancelled' : failed ? 'basemap_failed' : 'basemap_stored', done), 5000);
 }
 
 function refreshBaseMapButton() {
@@ -2159,22 +2238,27 @@ async function prefetchTiles(bounds, pill) {
   const fromZ = Math.max(state.map.getZoom(), 12);
   const urls = tileURLsFor(bounds, fromZ, 16).slice(0, TILE_PREFETCH_CAP);
   let done = 0;
+  let inARow = 0;
   for (const url of urls) {
-    if (bulk.cancel) break;
-    try {
-      await fetch(url, { mode: 'no-cors' });   // service worker stores it in the tile cache
-    } catch { /* offline mid-way - stop quietly */ break; }
-    done++;
+    if (bulk.cancel) return { done, missing: 0 };      // stopped by the user
+    if (inARow >= TILE_FAILS_IN_A_ROW) break;
+    if (await storeTile(url)) { done++; inARow = 0; } else inARow++;
     if (done % 20 === 0) {
       pill.innerHTML = `<span class="pulse"></span>${T('tiles_n', done, urls.length)}`;
     }
   }
-  return done;
+  return { done, missing: urls.length - done };
 }
 
 /* ---------------- pending log queue ---------------- */
 
 function logKey(e) { return `${e.wp}|${e.type}|${(e.text || '').trim()}|${e.date || ''}`; }
+
+// geocaching.com (or the app) said no to this log: sending it again will not help.
+// Being signed out or rate limited is not a refusal, the log only has to wait.
+function isRefusal(e) {
+  return e.status >= 400 && e.status < 500 && e.status !== 429 && e.code !== 'login_failed';
+}
 
 async function flushPending() {
   if (state.flushing) return;
@@ -2203,9 +2287,15 @@ async function flushPending() {
         if (e.code === 'already_found') {
           await DB.deletePending(entry.id);   // nothing to do: the find is already on gc.com
           markFoundLocally(entry.wp);
-        } else if (e.status && e.status < 500 && e.status !== 429) {
-          await DB.deletePending(entry.id);
-          showBanner(`${entry.wp}: ${friendlyError(e)}`, 6000);
+        } else if (isRefusal(e)) {
+          const still = (await DB.pendingLogs()).some((p) => p.id === entry.id);     // not deleted meanwhile
+          if (still) await DB.updatePending({ ...entry, draft: true, error: friendlyError(e) });
+          showBanner(`${entry.wp}: ${friendlyError(e)} ${T('kept_as_draft')}`, 8000);
+        } else if (e.code === 'login_failed') {
+          showBanner(T('queued_signin'), 6000);
+          break;
+        } else if (e.code === 'network' || e.status === 429) {
+          break;                 // the rest would fail too; next try when the app is opened
         }
       }
     }
@@ -2227,13 +2317,18 @@ async function refreshPendingInfo() {
         ${p.draft ? `<span class="pl-draft">✎ ${T('draft')}</span> ` : ''}<b>${esc(p.wp)}</b>
         · ${esc(LOG_LABELS[p.type] || p.type)} · ${esc(p.date || '')}
         <div class="pl-text">${esc((p.text || '').slice(0, 60))}</div>
+        ${p.error ? `<div class="error-text">${esc(p.error)}</div>` : ''}
       </div>
       ${p.draft ? `<button class="pl-edit" data-id="${p.id}">${T('edit')}</button>` : ''}
       <button class="pl-del" data-id="${p.id}" title="Delete">✕</button>
     </li>`).join('');
   ul.querySelectorAll('.pl-del').forEach((btn) => {
     btn.onclick = async () => {
-      await DB.deletePending(Number(btn.dataset.id));
+      const id = Number(btn.dataset.id);
+      const entry = pending.find((p) => p.id === id);
+      await DB.deletePending(id);
+      if (entry) keepUnsent(unsentLogKey(entry.wp, id), null);
+      if (state.draftEdit && state.draftEdit.id === id) state.draftEdit = null;
       refreshPendingInfo();
     };
   });
@@ -2329,12 +2424,13 @@ function openCompass(target) {
   quick.textContent = T('quicklog_btn');
   quick.onclick = async () => {
     const now = new Date();
+    const today = localDate(now);
     const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     await DB.queueLog({
       wp: target.wp,
       type: 'found_it',
-      text: `Found ${now.toISOString().slice(0, 10)} ${hhmm}. `,
-      date: now.toISOString().slice(0, 10),
+      text: `Found ${today} ${hhmm}. `,
+      date: today,
       draft: true,
     });
     quick.disabled = true;
@@ -2702,6 +2798,7 @@ async function boot() {
   };
 
   window.addEventListener('online', flushPending);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flushPending(); });
   flushPending();
   initUpdatePrompt();
 }
