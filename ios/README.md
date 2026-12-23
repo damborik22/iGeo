@@ -62,7 +62,8 @@ app then offers the new map.
 ## Building
 
 No Mac needed: `.github/workflows/ios.yml` compiles the app and runs it in a
-simulator on every change. On `master` it also uploads to TestFlight once these
+simulator on every change (`ios-start.yml` starts it, so that GitHub does not
+email about builds that only lacked a free Mac). On `master` it also uploads to TestFlight once these
 repository secrets exist (Settings › Secrets and variables › Actions):
 
 | Secret | Value |

@@ -1,16 +1,14 @@
 name: iPhone app
 
-# Every change: compile and run it in a simulator.
+# Every change (started by ios-start.yml): compile and run it in a simulator.
 # On master, once the Apple secrets exist: also upload to TestFlight.
 # Monthly: upload a fresh build, because TestFlight builds expire after 90 days.
 # (Keep the renewal in this file: build numbers come from its run counter.)
-# ios-retry.yml retries when GitHub has no free Mac, and reports a failed renewal.
+# ios-retry.yml retries when GitHub has no free Mac, and reports a failed renewal or upload.
 on:
   schedule:
     - cron: "23 5 3 * *" # 3rd of each month, 05:23 UTC
-  workflow_dispatch:
-  push:
-    paths: ["ios/**", "web/static/**", ".github/workflows/ios.yml"]
+  workflow_dispatch: # by hand, or by ios-start.yml after a push
 
 permissions:
   contents: read

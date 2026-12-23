@@ -1,7 +1,8 @@
 name: iPhone app retry
 
 # GitHub drops a job when no Mac is free for 15 minutes. This starts such a run
-# again, up to 4 times. If a monthly renewal still fails, it opens an issue.
+# again, up to 4 times. If a monthly renewal or a build on master still fails,
+# it opens an issue.
 on:
   workflow_run:
     workflows: ["iPhone app"]
@@ -57,19 +58,27 @@ jobs:
           done
           if dropped; then echo "::error::No Mac was free in 5 tries"; exit 1; fi
 
-      - name: Report a failed renewal
-        if: always() && github.event.workflow_run.event == 'schedule'
+      - name: Report a failed renewal or upload
+        if: always() && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.head_branch == github.event.repository.default_branch)
         env:
-          TITLE: TestFlight renewal failed
+          EVENT: ${{ github.event.workflow_run.event }}
         run: |
           [ "$(gh api "repos/$GH_REPO/actions/runs/$ID" --jq .conclusion)" != success ] || exit 0
           # A newer run on master uploads a build itself: fine if it succeeded or is still going
           NEWER=$(gh api -X GET "repos/$GH_REPO/actions/workflows/ios.yml/runs" -f branch="$BRANCH" -f per_page=20 \
             --jq "[.workflow_runs[] | select(.run_number > $NUMBER and (.conclusion == \"success\" or .conclusion == null))] | length")
           [ "$NEWER" = 0 ] || exit 0
-          BODY="The monthly iGeo renewal did not finish. Details: $RUN_URL
+          if [ "$EVENT" = schedule ]; then
+            TITLE="TestFlight renewal failed"
+            BODY="The monthly iGeo renewal did not finish. Details: $RUN_URL
 
           The build on your iPhone works until 90 days after its upload. To try again: Actions > iPhone app > Run workflow, on master. Otherwise the next automatic try is next month."
+          else
+            TITLE="TestFlight upload failed"
+            BODY="The new iGeo build did not reach TestFlight. Details: $RUN_URL
+
+          The app on your iPhone keeps working. To try again: Actions > iPhone app > Run workflow, on master."
+          fi
           N=$(gh issue list --state open --limit 200 --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
           if [ -n "$N" ]; then gh issue comment "$N" --body "$BODY"
           else gh issue create --title "$TITLE" --body "$BODY" --assignee "$GITHUB_REPOSITORY_OWNER"; fi

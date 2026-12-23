@@ -1,0 +1,25 @@
+name: Start iPhone app build
+
+# GitHub emails whoever started a run about every failure, also when it only had
+# no free Mac and ios-retry.yml tries again by itself. So a push does not start
+# the build directly: this does, and the build then belongs to GitHub's own robot.
+# A build on master that fails for good is reported as an issue by ios-retry.yml.
+on:
+  push:
+    paths: ["ios/**", "web/static/**", ".github/workflows/ios.yml", ".github/workflows/ios-start.yml"]
+    branches: ["**"]
+
+permissions: {}
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - run: gh api -X POST "repos/$GH_REPO/actions/workflows/ios.yml/dispatches" -f ref="$BRANCH"
