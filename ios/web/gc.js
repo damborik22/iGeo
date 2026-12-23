@@ -241,9 +241,30 @@
     let user = null;
     let finds = null;
 
-    // One request at a time, like the server: polite to geocaching.com.
-    let queue = Promise.resolve();
-    const serial = (fn) => { const p = queue.then(fn, fn); queue = p.catch(() => {}); return p; };
+    // Polite to geocaching.com: at most two calls at a time, one for what the user
+    // tapped and one for map searches and bulk saves. So a tap never waits for those.
+    const lanes = { user: { waiting: [], busy: false }, background: { waiting: [], busy: false } };
+    function enqueue(name, kind, fn) {
+      const lane = lanes[name];
+      if (kind === 'search') {                  // the map has moved on: drop older searches
+        lane.waiting = lane.waiting.filter((job) => {
+          if (job.kind === 'search') job.reject(fail(0, 'superseded', 'replaced by a newer search'));
+          return job.kind !== 'search';
+        });
+      }
+      return new Promise((resolve, reject) => {
+        lane.waiting.push({ kind, fn, resolve, reject });
+        next(lane);
+      });
+    }
+    async function next(lane) {
+      if (lane.busy || !lane.waiting.length) return;
+      lane.busy = true;
+      const job = lane.waiting.shift();
+      try { job.resolve(await job.fn()); } catch (e) { job.reject(e); }
+      lane.busy = false;
+      next(lane);
+    }
 
     async function request(path, { query, method = 'GET', headers = {}, body } = {}) {
       const url = new URL(path, `${BASE}/`);
@@ -299,7 +320,7 @@
         (data.results || []).map(parseSearchRecord).forEach((c) => { if (c.wp && c.lat != null) caches.push(c); });
         total = data.total || 0;
       }
-      return { caches, rateLimited: false };
+      return { caches, rateLimited: false, total };
     }
 
     async function loadDetail(wp, fresh) {
@@ -328,7 +349,7 @@
       }
     }
 
-    async function sendLog(procedure, reference, wp, entry) {
+    async function sendLog(procedure, reference, wp, entry, beforeSend = () => {}) {
       if (!POSTABLE[entry.type]) throw fail(400, 'bad_log_type', `Unsupported log type ${entry.type}`);
       if (!entry.text || !entry.text.trim()) throw fail(400, 'empty_text', 'Log text must not be empty');
       if (!/^\d{4}-\d\d-\d\d$/.test(entry.date || '')) throw fail(400, 'bad_date', 'date must be YYYY-MM-DD');
@@ -337,6 +358,7 @@
         headers: { Accept: 'application/json', Referer: referer },
       }), 'log_failed', 'csrf'), 'log_failed').csrfToken;
       if (!csrf) throw fail(502, 'log_failed', 'no CSRF token');
+      beforeSend();
       const res = await request(`/api/live/v1/trpc/${procedure}`, {
         query: { batch: 1 }, method: 'POST',
         headers: { 'CSRF-Token': csrf, 'Content-Type': 'application/json', Accept: 'application/json', Origin: BASE, Referer: referer },
@@ -357,15 +379,40 @@
     }
 
     // Identical logs are never sent twice, even if the queue retries them.
-    const posted = () => { try { return JSON.parse(storage.getItem('postedLogs')) || {}; } catch { return {}; } };
+    // postedLogs: accepted by geocaching.com. unsureLogs: sent, but no clear answer came back.
+    const logKeys = (name) => { try { return JSON.parse(storage.getItem(name)) || {}; } catch { return {}; } };
+    function markLog(name, key, on) {
+      const { [key]: _, ...rest } = logKeys(name);
+      const keep = Object.entries(on ? { ...rest, [key]: Date.now() } : rest).filter(([, t]) => Date.now() - t < 30 * 86400000);
+      storage.setItem(name, JSON.stringify(Object.fromEntries(keep.slice(-500))));
+    }
+    // Compare letters and digits only: geocaching.com turns Markdown into HTML,
+    // which drops link targets and list numbers.
+    const bare = (text) => String(text || '').replace(/\]\([^)]*\)/g, '').replace(/^\s*\d+[.)]\s+/gm, '').replace(/[^\p{L}\p{N}]/gu, '');
+    async function findOwnLog(wp, entry) {
+      const [y, m, d] = entry.date.split('-');
+      const dates = [entry.date, `${y}-${d}-${m}`];       // the site may show day and month either way round
+      const own = (await logbook(wp, 25, true)).map((l) => ({ ...parseLog(l), id: l.LogID }));
+      return own.find((l) => l.type === entry.type && dates.includes(l.date) && bare(l.text) === bare(entry.text));
+    }
     async function postLog(entry) {
       const wp = entry.wp.toUpperCase();
       const key = [wp, entry.type, (entry.text || '').trim(), entry.date].join('|');
-      const seen = posted();
-      if (seen[key]) return { ok: true, wp, type: entry.type, deduped: true };
-      const ref = await sendLog('web.logs.createGeocacheLog', wp, wp, entry);
-      const keep = Object.entries({ ...seen, [key]: Date.now() }).filter(([, t]) => Date.now() - t < 30 * 86400000);
-      storage.setItem('postedLogs', JSON.stringify(Object.fromEntries(keep.slice(-500))));
+      if (logKeys('postedLogs')[key]) return { ok: true, wp, type: entry.type, deduped: true };
+      let ref = null;
+      const earlier = logKeys('unsureLogs')[key] ? await findOwnLog(wp, entry) : null;
+      if (earlier) {
+        ref = earlier.id != null ? logCodeFromId(earlier.id) : null;
+      } else {
+        try {
+          ref = await sendLog('web.logs.createGeocacheLog', wp, wp, entry, () => markLog('unsureLogs', key, true));
+        } catch (e) {
+          if (['already_found', 'log_rejected', 'rate_limited', 'login_failed'].includes(e.code)) markLog('unsureLogs', key, false);
+          throw e;
+        }
+      }
+      markLog('postedLogs', key, true);
+      markLog('unsureLogs', key, false);
       details.delete(wp);
       return { ok: true, wp, type: entry.type, date: entry.date, log: ref };
     }
@@ -378,14 +425,15 @@
       if (url.pathname === '/api/offline') return { state: 'idle', message: '', ready: false };
       const m = url.pathname.match(/^\/api\/cache\/(GC[0-9A-Z]{1,12})(\/logs|\/mylogs)?$/i);
       const wp = m && m[1].toUpperCase();
-      return serial(async () => {
+      const isSearch = url.pathname === '/api/caches';
+      return enqueue(isSearch || opts.background ? 'background' : 'user', isSearch ? 'search' : 'call', async () => {
         if (url.pathname === '/api/status') {
           try { return await status(); } catch (e) {
             if (e.code === 'login_failed') return { loggedIn: false, error: e.message, fake: false };
             throw e;
           }
         }
-        if (url.pathname === '/api/caches') return search(url.searchParams);
+        if (isSearch) return search(url.searchParams);
         if (m && !m[2]) return structuredClone(await loadDetail(wp, url.searchParams.has('fresh')));
         if (m && m[2] === '/logs') {
           const n = Math.min(Number(url.searchParams.get('limit')) || 10, 40);

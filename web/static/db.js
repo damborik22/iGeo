@@ -27,21 +27,38 @@ const DB = (() => {
             db.createObjectStore('offmap');   // chunk index -> Blob
           }
         };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          req.result.onclose = () => { dbPromise = null; };
+          resolve(req.result);
+        };
+        req.onerror = () => { dbPromise = null; reject(req.error); };
       });
     }
     return dbPromise;
   }
 
-  async function tx(store, mode, fn) {
+  async function run(store, mode, fn) {
     const db = await open();
     return new Promise((resolve, reject) => {
       const t = db.transaction(store, mode);
       const result = fn(t.objectStore(store));
       t.oncomplete = () => resolve(result.__value !== undefined ? result.__value : undefined);
-      t.onerror = () => reject(t.error);
+      t.onerror = (e) => reject(t.error || e.target.error);
+      t.onabort = () => reject(t.error || new DOMException('aborted', 'AbortError'));
     });
+  }
+
+  // iOS can drop the database connection while the app is in the background
+  // (WebKit bug 277615). Nothing was stored then: connect again and repeat, once.
+  const LOST = new Set(['InvalidStateError', 'UnknownError', 'AbortError']);
+  async function tx(...args) {
+    try {
+      return await run(...args);
+    } catch (e) {
+      if (!e || !LOST.has(e.name)) throw e;
+      dbPromise = null;
+      return run(...args);
+    }
   }
 
   function reqValue(req, holder) {
@@ -56,6 +73,7 @@ const DB = (() => {
     deleteCache: (wp) => tx('caches', 'readwrite', (s) => { s.delete(wp); return {}; }),
 
     queueLog: (entry) => tx('pending', 'readwrite', (s) => { s.add(entry); return {}; }),
+    updatePending: (entry) => tx('pending', 'readwrite', (s) => { s.put(entry); return {}; }),
     pendingLogs: () => tx('pending', 'readonly', (s) => reqValue(s.getAll(), {})),
     deletePending: (id) => tx('pending', 'readwrite', (s) => { s.delete(id); return {}; }),
 
