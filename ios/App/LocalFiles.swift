@@ -62,7 +62,7 @@ actor TileStore {
     private var writes = 0
     private let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
-        config.httpAdditionalHeaders = ["User-Agent": "iGeo/1.0 (personal iPhone app; github.com/damborik22/iOS_geo)"]
+        config.httpAdditionalHeaders = ["User-Agent": "iGeo/1.0 (personal iPhone app; github.com/damborik22/iGeo)"]
         config.timeoutIntervalForRequest = 20
         return URLSession(configuration: config)
     }()

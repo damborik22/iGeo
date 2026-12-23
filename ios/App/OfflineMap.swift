@@ -264,7 +264,7 @@ actor OfflineMap {
 
     static func makeSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
-        config.httpAdditionalHeaders = ["User-Agent": "iGeo/1.0 (personal iPhone app; github.com/damborik22/iOS_geo)"]
+        config.httpAdditionalHeaders = ["User-Agent": "iGeo/1.0 (personal iPhone app; github.com/damborik22/iGeo)"]
         config.timeoutIntervalForRequest = 30
         return URLSession(configuration: config)
     }
@@ -274,7 +274,7 @@ actor OfflineMap {
         // The simulator check downloads a tiny made-up map from the build machine.
         if let test = ProcessInfo.processInfo.environment["OFFLINE_MAP_URL"], let url = URL(string: test) { return url }
         #endif
-        return URL(string: "https://github.com/damborik22/iOS_geo/releases/download/offline-map/")!
+        return URL(string: "https://github.com/damborik22/iGeo/releases/download/offline-map/")!
     }
 }
 
