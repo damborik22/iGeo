@@ -66,6 +66,31 @@ final class ScreenTests: XCTestCase {
         try await draw("log", NavigationStack { ScreenView(hub: hub, name: "log").navigationBarTitleDisplayMode(.inline) }.tint(.brand))
     }
 
+    func testMapOverlay() async throws {
+        let map = MapController()
+        func screen(_ more: String) -> String {
+            """
+            {"texts":{"search":"GC kód, místo nebo souřadnice","clear":"x","list":"Seznam","filters":"Filtry","more":"Další","locate":"Poloha","nearest":"Nejbližší","radar":"Radar","live":"Načítat","save":"Uložit","close":"Zavřít"},
+             "filterCount":2,"isRadarOn":true,"isLive":true,"isFollowing":true,\(more)}
+            """
+        }
+        _ = try await map.answer("mapScreen", ["json": screen("""
+        "busy":"Hledám…","places":[],"target":{"name":"Keš s hodně dlouhým názvem u starého dubu","distance":"1.3 km"},
+        "card":{"id":"GC1","kind":"item","title":"Keš s hodně dlouhým názvem u starého dubu nad rybníkem","badge":{"text":"T","color":"#3d9948"},"note":"",
+                "options":[{"label":"Vzdálenost","value":"350 m"},{"label":"D","value":"1.5"},{"label":"T","value":"2"},{"label":"Velikost","value":"small"},{"label":"♥","value":"12"}]}
+        """)])
+        try await draw("map", MapOverlay(map: map).background(Color.green.opacity(0.3)).tint(.brand))
+        _ = try await map.answer("mapScreen", ["json": screen("""
+        "alert":"Keš u dubu – 33 m","places":[{"id":"0","title":"Beroun","subtitle":"Středočeský kraj, Česko"},{"id":"1","title":"Beroun-Závodí"}]
+        """)])
+        try await draw("map-search", MapOverlay(map: map).background(Color.green.opacity(0.3)).tint(.brand))
+    }
+
+    func testPins() throws {
+        for name in ["pin|T|#3d9948|", "pin|☺|#fbc02d|", "pin|?|#26418f|faded", "pin|⌖|#d81b60|", "cluster|7", "cluster|1234"] { XCTAssertNotNil(PinPicture.image(named: name), name) }
+        XCTAssertNil(PinPicture.image(named: "park"))
+    }
+
     func testRadarOnTheLockScreen() async throws {
         try await draw("radar", VStack {
             RadarBanner(state: .init(name: "Keš u starého dubu", distance: "35 m", direction: "JV", isNear: true), isStale: false)

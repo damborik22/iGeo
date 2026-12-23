@@ -47,6 +47,7 @@ function native({ name, args }) {
   if (name === 'compass') { n.compass = args; return { result: 'map', draft: false }; }
   if (name.startsWith('ui')) { n.ui.push({ ...args, name_: args.name, name }); return name === 'uiReady' && n.nativeUI ? { tab: 'tab-map' } : true; }
   if (name === 'mapOpen') return n.nativeUI ? 'native' : true;
+  if (name === 'mapLicenses') return 'BSD <2>';
   if (name === 'mapMove') { n.moves.push(args); return true; }
   if (name.startsWith('map')) { n.map[name] = args.json ? JSON.parse(args.json) : args; if (name === 'mapScreen') n.mapScreens.push(args.json); return true; }
   if (name === 'radarAskNotifications') return n.notify;
@@ -298,6 +299,13 @@ function native({ name, args }) {
   await page.click('#btn-filter'); await page.waitForTimeout(300); await act('filter', 'maxD', 'change', '3.5'); await act('filter', 'type-mystery', 'change', '1'); await page.waitForTimeout(100);
   check('filters', lastUI('uiPresent').name_ === 'filter' && rows(sent('filter')).find((r) => r.id === 'maxD').value === '3.5' && await page.evaluate(() => state.filters.maxD === 3.5 && state.filters.types.includes('mystery')));
   await act('filter', 'all', 'tap', ''); await page.evaluate(() => GCNative.ui.dismissed('filter'));
+  await go('tab-settings'); await act('tab-settings', 'licenses', 'tap', ''); await wait(100);
+  check('licences', lastUI('uiPresent').name_ === 'licenses' && /BSD &lt;2&gt;/.test(sent('licenses').html)); await page.evaluate(() => GCNative.ui.dismissed('licenses'));
+  await moved(lat, lon, 13.4); check('tiles for offline use have whole zooms', await page.evaluate(async () => {
+    const asked = []; const real = window.fetch; window.fetch = async (u) => { asked.push(u); return { ok: true }; };
+    state.config.mapyApiKey = 'k'; await prefetchTiles(state.map.getBounds(), document.createElement('div')); window.fetch = real; state.config.mapyApiKey = '';
+    return asked.length > 0 && asked.every((u) => /\/256\/\d+\/\d+\/\d+\?/.test(u));
+  }));
   await go('tab-saved');
   check('saved', lastUI('uiTab').id === 'tab-saved' && rows(sent('tab-saved'))[0].id === 'GC9HJ2J' && sent('tab-saved').menu.length >= 3, JSON.stringify(sent('tab-saved')));
   await act('tab-saved', 'GC9HJ2J', 'delete', ''); await page.waitForTimeout(200);

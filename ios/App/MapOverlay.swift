@@ -10,13 +10,12 @@ struct MapOverlay: View {
         if let screen = map.screen {
             VStack(spacing: 10) {
                 top(screen)
-                if isSearching || !screen.places.isEmpty { places(screen.places) }
                 if let busy = screen.busy { pill(busy) }
                 Spacer(minLength: 0)
                 HStack(alignment: .bottom) {
                     credits
                     Spacer()
-                    buttons(screen)
+                    if !isSearching { buttons(screen) }
                 }
                 if let target = screen.target { chip(target, screen.texts) }
                 if let card = screen.card { CacheCard(row: card, close: screen.texts.close) { map.act($0) } }
@@ -24,6 +23,15 @@ struct MapOverlay: View {
             .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, TabStrip.height + 10)
             .animation(.snappy(duration: 0.25), value: screen.card?.id)
             .animation(.snappy(duration: 0.25), value: screen.target != nil)
+            .overlay(alignment: .top) {
+                if !screen.places.isEmpty {
+                    ViewThatFits(in: .vertical) {
+                        places(screen.places)
+                        ScrollView { places(screen.places) }
+                    }
+                    .padding(.horizontal, 12).padding(.top, 60).padding(.bottom, TabStrip.height + 10)
+                }
+            }
             .overlay(alignment: .top) { if let alert = screen.alert { found(alert) } }
             .sensoryFeedback(.selection, trigger: screen.card?.id) { _, new in new != nil }
         }

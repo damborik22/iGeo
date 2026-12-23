@@ -15,6 +15,7 @@ window.GCUI = function createUI(call) {
   let presented = null;         // 'live' or 'filter', shown over the map
   let cacheOpen = false;        // the page of a cache, or the form to change a sent log
   let path = [];                // pages opened from it: 'cache-log', 'cache-logs', …
+  let licenses = '';
   let card = null;              // the cache tapped on the map
   let mine = null;              // the user's own logs on that cache: { wp, logs, error }
   const sent = {};
@@ -135,7 +136,7 @@ window.GCUI = function createUI(call) {
     if (!c) return undefined;
     const { id, title, badge, trailing } = cacheRow(c, herePos());
     return { id, kind: 'item', title, badge, note: c.status && c.status !== 'enabled' ? `⚠ ${T(c.status === 'archived' ? 'st_archived' : 'st_disabled')}` : '',
-      options: [[T('distance'), trailing], [T('difficulty'), c.difficulty], [T('terrain'), c.terrain], [T('size'), c.size], ['♥', c.favorites ?? 0]]
+      options: [[T('distance'), trailing], ['D', c.difficulty], ['T', c.terrain], [T('size'), c.size], ['♥', c.favorites ?? 0]]
         .filter(([, v]) => v != null && v !== '').map(([label, value]) => ({ label, value: String(value) })) };
   }
 
@@ -152,6 +153,8 @@ window.GCUI = function createUI(call) {
         title: (li.firstElementChild || li).textContent, ...(li.children[1] && { subtitle: li.children[1].textContent }) })) : [],
       ...(card && { card: mapCard(card) }),
     }),
+
+    licenses: () => ({ title: T('licenses'), sections: [], html: `<pre style="white-space:pre-wrap;font:-apple-system-footnote">${esc(licenses)}</pre>` }),
 
     cache() {
       const code = $('sheet-code').textContent;
@@ -240,7 +243,7 @@ window.GCUI = function createUI(call) {
           { title: 'Radar', rows: [
             picker('radar-radius', 'radar_dist', String(state.radar.radius)), button('btn-test-sound', T('test_sound')),
           ] },
-          { rows: [picker('lang-select', 'language', localStorage.getItem('lang') || 'auto')] },
+          { rows: [picker('lang-select', 'language', localStorage.getItem('lang') || 'auto'), ...(window.GCNative.map.isOn() ? [button('licenses', T('licenses'))] : [])] },
         ],
       };
     },
@@ -381,6 +384,7 @@ window.GCUI = function createUI(call) {
 
     async 'tab-settings'(id, event, value) {
       if (id === 'account') return press('nat-account');
+      if (id === 'licenses') { licenses = await call('mapLicenses'); return window.GCNative.ui.present('licenses'); }
       if (id === 'mapy-key') { localStorage.setItem('mapyKey', value.trim()); return location.reload(); }
       if (event !== 'change') { press(id); return undefined; }
       $(id).value = value;
@@ -410,6 +414,7 @@ window.GCUI = function createUI(call) {
       if (!isNative) return;
       document.documentElement.classList.add('native-ui');
       state.map.invalidateSize();
+      if (shown('map-banner')) this.say($('map-banner').textContent);
       if (!$('sheet').classList.contains('hidden')) this.sheet(true);        // from a tapped notification
       if (answer.tab !== 'tab-map') document.querySelector(`[data-tab="${answer.tab}"]`).click();      // after a reload
     },

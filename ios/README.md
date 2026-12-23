@@ -28,11 +28,10 @@ functions of a Leaflet map it uses and turns caches into pins, so loading, filte
 stay in one place. The web view runs unseen below the map.
 
 `MapStyle.swift` puts pins over the base: the offline map straight from its file, or tiles,
-which `TileStore` keeps. The look of the offline map (`App/map/`: style, fonts, icons) is made
-by `map-style.js`; `tests/map-render.js` draws it on Linux with the engine the app uses.
+which `TileStore` keeps. The look of the offline map (`map/`: style, fonts, icons) is made
+by `map/make-style.js`; `tests/map-render.js` draws it on Linux with the engine the app uses.
 
-Fonts: Noto Sans (SIL Open Font License, `App/map/fonts/OFL.txt`). Style and icons: Protomaps
-basemaps (BSD-3-Clause / CC0). MapLibre Native: BSD-2-Clause.
+Licences of all of it: `map/licenses.txt`, in the app under Settings.
 
 ## Logs
 `LogQueue.swift` keeps waiting logs and drafts in one file (`logs.json`, with a spare

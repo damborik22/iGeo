@@ -2287,7 +2287,7 @@ function refreshBaseMapButton() {
 }
 
 async function prefetchTiles(bounds, pill) {
-  const fromZ = Math.max(state.map.getZoom(), 12);
+  const fromZ = Math.max(Math.floor(state.map.getZoom()), 12);
   const urls = tileURLsFor(bounds, fromZ, 16).slice(0, TILE_PREFETCH_CAP);
   let done = 0;
   let inARow = 0;

@@ -7,6 +7,7 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
     struct Credit: Equatable { let title: String; let url: URL }
 
     @Published private(set) var isOn = false                // the web side has a map to show
+    @Published private(set) var loads = 0                   // of the web side
     @Published private(set) var screen: MapScreen?
     @Published private(set) var credits: [Credit] = []
     /// Calls the web side.
@@ -15,9 +16,12 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
     private(set) lazy var view = makeView()
     private var base: MapStyle.Base?
     private var isStyleReady = false
+    private var styleCalls = 0
     private var shapes: [String: MLNShape] = [:]            // by source, to fill in after every change of style
     private var selected = ""
     private var reported = ""
+
+    private static var assets: URL { Bundle.main.bundleURL.appendingPathComponent("map", isDirectory: true) }
 
     /// The part of the map not covered by the search field and the tabs.
     private static let covered = UIEdgeInsets(top: 64, left: 0, bottom: TabStrip.height, right: 0)
@@ -26,11 +30,12 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
         TileProtocol.install()
         // Tiles are kept by TileStore already.
         MLNOfflineStorage.shared.setMaximumAmbientCacheSize(0) { _ in }
-        let map = MLNMapView(frame: UIScreen.main.bounds)
+        let map = MLNMapView(frame: UIScreen.main.bounds, styleJSON: #"{"version":8,"sources":{},"layers":[]}"#)      // or it loads a demo map
         map.delegate = self
         map.shouldRequestAuthorizationToUseLocationServices = false     // Bridge asks
         map.automaticallyAdjustsContentInset = false
         map.maximumZoomLevel = 18
+        map.prefetchesTiles = false
         map.isPitchEnabled = false
         map.showsUserHeadingIndicator = true
         map.logoView.isHidden = true
@@ -53,10 +58,13 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
         switch name {
         case "mapOpen":         // also after the web side was loaded again
             isOn = true
+            loads += 1
             screen = nil
-            shapes = [:]
-            selected = ""
+            shapes = [MapStyle.pins: MLNShapeCollection(shapes: []), MapStyle.marks: MLNShapeCollection(shapes: [])]
+            shapes.keys.forEach(fill)
+            select("")
             reported = ""
+            view.userTrackingMode = .none
             return "native"
         case "mapScreen":
             screen = try MapScreen(json: args["json"] as? String ?? "")
@@ -69,6 +77,7 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
         case "mapFollow":
             let mode: MLNUserTrackingMode = args["on"] as? Bool == true ? .follow : .none
             if view.userTrackingMode != mode { view.userTrackingMode = mode }
+        case "mapLicenses": return try String(contentsOf: Self.assets.appendingPathComponent("licenses.txt"), encoding: .utf8)
         #if DEBUG
         case "mapProbe": return probe(tapsCenter: args["tap"] as? Bool ?? false)
         #endif
@@ -78,7 +87,9 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
     }
 
     private func setStyle(_ args: [String: Any]) async throws {
-        credits = (args["credits"] as? [[String: String]] ?? []).compactMap { credit in
+        styleCalls += 1
+        let call = styleCalls
+        let newCredits: [Credit] = (args["credits"] as? [[String: String]] ?? []).compactMap { credit in
             guard let title = credit["title"], let url = URL(string: credit["url"] ?? "") else { return nil }
             return Credit(title: title, url: url)
         }
@@ -88,8 +99,10 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
         } else if let file = await OfflineMap.shared.installedFile {
             new = .offline(file: file, lang: args["lang"] as? String == "cs" ? "cs" : "en")
         } else { throw BridgeError.unavailable }
-        guard new != base, let assets = Bundle.main.resourceURL?.appendingPathComponent("map", isDirectory: true) else { return }
-        let json = try MapStyle.json(new, assets: assets)
+        guard call == styleCalls else { return }        // another one was chosen meanwhile
+        credits = newCredits
+        guard new != base else { return }
+        let json = try MapStyle.json(new, assets: Self.assets)
         base = new
         isStyleReady = false
         view.styleJSON = json
@@ -228,10 +241,11 @@ final class TileProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         guard let url = request.url else { return }
         work = Task {
-            let data = await TileStore.shared.tile(url)
+            let (status, data) = await TileStore.shared.answer(url)
             guard !Task.isCancelled else { return }
-            guard let data, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Cache-Control": "max-age=86400"]) else {
-                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))      // MapLibre tries again later
+            // No answer: MapLibre tries again when there is a signal. A refusal is passed on, and not asked for again.
+            guard let status, let response = HTTPURLResponse(url: url, statusCode: status == 200 ? 200 : 404, httpVersion: "HTTP/1.1", headerFields: ["Cache-Control": "max-age=86400"]) else {
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                 return
             }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

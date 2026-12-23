@@ -17,7 +17,7 @@ private struct RootLayout: View {
                 .accessibilityHidden(showsList || map.isOn)
             if map.isOn {
                 MapView(map: map).ignoresSafeArea().accessibilityHidden(true)       // the list says the same
-                MapOverlay(map: map).opacity(showsList ? 0 : 1).accessibilityHidden(showsList)
+                MapOverlay(map: map).id(map.loads).opacity(showsList ? 0 : 1).accessibilityHidden(showsList)
             }
             if showsList {
                 NavigationStack { ScreenView(hub: hub, name: hub.tab) }
@@ -38,6 +38,7 @@ private struct RootLayout: View {
                     }
             }
             .presentationDetents([.medium, .large])
+            .modifier(Message(text: hub.message, bottom: 24))
             .tint(.brand)
             .modifier(CacheSheet(hub: hub, isOverList: true))
         }
