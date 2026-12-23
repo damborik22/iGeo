@@ -6,7 +6,7 @@ geocaching.com's own page inside the app.
 
 | Path | What |
 |---|---|
-| `App/` | Swift shell: web view, sign-in, HTTP, GPS/compass, tile store |
+| `App/` | Swift shell: web view, sign-in, HTTP, GPS/compass, radar alerts, tile store |
 | `web/gc.js` | geocaching.com client (port of `web/server`) |
 | `web/native.js` | connects the shared UI (`web/static`) to the Swift side |
 | `build-web.sh` | assembles `App/www` |
@@ -22,5 +22,14 @@ repository secrets exist (Settings › Secrets and variables › Actions):
 | `ASC_KEY_ID` | Key ID of an App Store Connect **team** API key with the **Admin** role |
 | `ASC_ISSUER_ID` | Issuer ID shown above the list of keys |
 | `ASC_KEY_P8` | full text of the downloaded `AuthKey_….p8` file |
+
+## Radar with the phone locked
+
+While radar is on, the app keeps receiving its location in the background and
+`App/Radar.swift` checks the distance to the caches that were on the map and
+match the filter. iOS shows its location indicator meanwhile. Turning radar off
+(or closing the app from the app switcher) ends it. New caches are not
+downloaded while locked: load or save the area first. Each cache gets its own
+notification; when several arrive together, only one per 30 seconds makes a sound.
 
 The bundle ID is `cz.damborik.igeo`. TestFlight builds expire after 90 days.

@@ -8,7 +8,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
     weak var webView: WKWebView?
     private weak var presenter: UIViewController?
     private let location = CLLocationManager()
-    private var wantsLocation = false
+    private var wantsLocation = false          // the web code is listening
+    private var inBackground = false
+    private var lastLocation: String?
+    private let radar = Radar.shared
 
     /// The only hosts the web code may reach through native HTTP.
     private static let hosts: Set<String> = ["www.geocaching.com", "api.mapy.com"]
@@ -27,6 +30,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         location.desiredAccuracy = kCLLocationAccuracyBest
         location.headingFilter = 1
         location.headingOrientation = .portrait
+        radar.onTap = { [weak self] in self?.pushRadar() }
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(didEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(willEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
@@ -51,6 +58,18 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         case "signOut": await Account.signOut()
         case "locationStart": startLocation()
         case "locationStop": stopLocation()
+        case "radarWatch":
+            radar.watch(args)
+            updateBackgroundLocation()
+        case "radarStop":
+            radar.stop()
+            updateBackgroundLocation()
+            if !wantsLocation { stopLocation() }
+        case "radarAlerted": radar.markAlerted(args["wp"] as? String ?? "", at: args["time"] as? Double ?? 0)
+        case "radarAskNotifications": return await Radar.askForNotifications()
+        case "radarState":
+            defer { radar.delivered() }
+            return radar.state
         case "keepAwake": UIApplication.shared.isIdleTimerDisabled = args["on"] as? Bool ?? false
         case "copy": UIPasteboard.general.string = args["text"] as? String
         case "share": try share(name: args["name"] as? String ?? "caches.gpx", text: args["text"] as? String ?? "")
@@ -95,8 +114,43 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
 
     private func stopLocation() {
         wantsLocation = false
-        location.stopUpdatingLocation()
+        if !radar.isOn { location.stopUpdatingLocation() }
         location.stopUpdatingHeading()
+    }
+
+    /// Location keeps running in the background only while radar is on.
+    /// "While using the app" permission is enough: it was started on screen.
+    private func updateBackgroundLocation() {
+        location.allowsBackgroundLocationUpdates = radar.isOn
+        location.showsBackgroundLocationIndicator = radar.isOn
+        // iOS would not resume a paused location by itself in the background.
+        location.pausesLocationUpdatesAutomatically = !radar.isOn
+    }
+
+    @objc private func didEnterBackground() {
+        inBackground = true
+        location.stopUpdatingHeading()
+        location.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+    }
+
+    @objc private func willEnterForeground() {
+        inBackground = false
+        location.desiredAccuracy = kCLLocationAccuracyBest
+        if wantsLocation { location.startUpdatingHeading() }
+        // First what was alerted, then the position, or the web code alerts again.
+        pushRadar()
+        if radar.isOn, let lastLocation { push(lastLocation) }
+        #if DEBUG
+        SelfTest.returned(webView) { [weak self] in self?.location.allowsBackgroundLocationUpdates ?? false }
+        #endif
+    }
+
+    private func pushRadar() {
+        guard let data = try? JSONSerialization.data(withJSONObject: radar.state) else { return }
+        // Not ready (still loading)? Then app.js asks for the state itself.
+        webView?.evaluateJavaScript("GCNative.onRadar(\(String(decoding: data, as: UTF8.self)))") { [weak self] result, _ in
+            if result as? Bool == true { self?.radar.delivered() }
+        }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -107,7 +161,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         guard let l = locations.last, l.horizontalAccuracy >= 0 else { return }
         let js = "GCNative.onLocation({lat:\(l.coordinate.latitude),lon:\(l.coordinate.longitude),"
             + "acc:\(l.horizontalAccuracy),alt:\(l.altitude),t:\(l.timestamp.timeIntervalSince1970 * 1000)})"
-        Task { @MainActor in self.push(js) }
+        Task { @MainActor in
+            self.lastLocation = js
+            self.radar.check(l.coordinate, notify: self.inBackground)
+            if !self.inBackground { self.push(js) }
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading heading: CLHeading) {
