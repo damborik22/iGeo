@@ -3,7 +3,13 @@ name: iPhone app retry
 # GitHub drops a job when no Mac is free for 15 minutes. This starts such a run
 # again, up to 4 times. If a monthly renewal or a build on master still fails,
 # it opens an issue.
+# Called by ios-start.yml after a push; starts by itself after a monthly renewal
+# or a build that somebody started by hand.
 on:
+  workflow_call:
+    inputs:
+      id: { type: string, required: true }
+      number: { type: string, required: true }
   workflow_run:
     workflows: ["iPhone app"]
     types: [completed]
@@ -13,7 +19,7 @@ permissions: {}
 jobs:
   retry:
     # first attempt only: the loop below follows the later ones
-    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1
+    if: inputs.id || (github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1)
     runs-on: ubuntu-latest
     timeout-minutes: 330
     permissions:
@@ -23,11 +29,12 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      ID: ${{ github.event.workflow_run.id }}
-      NUMBER: ${{ github.event.workflow_run.run_number }}
-      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      CALLED: ${{ inputs.id }}
+      ID: ${{ inputs.id || github.event.workflow_run.id }}
+      NUMBER: ${{ inputs.number || github.event.workflow_run.run_number }}
+      BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.id || github.event.workflow_run.id }}
       WAITS: 5 15 30 60 # minutes before each try
     steps:
       - name: Start dropped builds again
@@ -43,6 +50,8 @@ jobs:
             gh api -X GET "repos/$GH_REPO/actions/workflows/ios.yml/runs" -f branch="$BRANCH" -f per_page=20 \
               --jq "[.workflow_runs[] | select(.run_number > $NUMBER)] | length"
           }
+          finished() { until [ "$(gh api "$RUN" --jq .status)" = completed ]; do sleep 60; done; }
+          finished
           for wait in $WAITS; do
             dropped || { echo "Not a dropped build - nothing to retry"; exit 0; }
             echo "No Mac was free. Next try in $wait minutes."
@@ -54,12 +63,16 @@ jobs:
             # refused if somebody started it by hand meanwhile: then just follow that try
             gh api -X POST "$RUN/rerun" --silent || echo "Not started here"
             sleep 60
-            until [ "$(gh api "$RUN" --jq .status)" = completed ]; do sleep 60; done
+            finished
           done
-          if dropped; then echo "::error::No Mac was free in 5 tries"; exit 1; fi
+          if dropped; then
+            # a failure here would only be one more email
+            if [ -n "$CALLED" ]; then echo "::warning::No Mac was free in 5 tries"; exit 0; fi
+            echo "::error::No Mac was free in 5 tries"; exit 1
+          fi
 
       - name: Report a failed renewal or upload
-        if: always() && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.head_branch == github.event.repository.default_branch)
+        if: always() && (github.event.workflow_run.event == 'schedule' || (github.event.workflow_run.head_branch || github.ref_name) == github.event.repository.default_branch)
         env:
           EVENT: ${{ github.event.workflow_run.event }}
         run: |

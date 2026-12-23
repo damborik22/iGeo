@@ -3,10 +3,11 @@ name: Start iPhone app build
 # GitHub emails whoever started a run about every failure, also when it only had
 # no free Mac and ios-retry.yml tries again by itself. So a push does not start
 # the build directly: this does, and the build then belongs to GitHub's own robot.
-# A build on master that fails for good is reported as an issue by ios-retry.yml.
+# ios-retry.yml then follows it (GitHub does not call that by itself for the robot's
+# builds) and opens an issue if a build on master fails for good.
 on:
   push:
-    paths: ["ios/**", "web/static/**", ".github/workflows/ios.yml", ".github/workflows/ios-start.yml"]
+    paths: ["ios/**", "web/static/**", ".github/workflows/ios.yml", ".github/workflows/ios-*.yml"]
     branches: ["**"]
 
 permissions: {}
@@ -17,9 +18,33 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write
+    outputs:
+      id: ${{ steps.run.outputs.id }}
+      number: ${{ steps.run.outputs.number }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       BRANCH: ${{ github.ref_name }}
     steps:
-      - run: gh api -X POST "repos/$GH_REPO/actions/workflows/ios.yml/dispatches" -f ref="$BRANCH"
+      - id: run
+        run: |
+          SINCE=$(date -u -d '5 seconds ago' +%FT%TZ)
+          gh api -X POST "repos/$GH_REPO/actions/workflows/ios.yml/dispatches" -f ref="$BRANCH"
+          for i in $(seq 1 24); do
+            sleep 5
+            gh api -X GET "repos/$GH_REPO/actions/workflows/ios.yml/runs" -f branch="$BRANCH" -f event=workflow_dispatch -f per_page=20 \
+              --jq "[.workflow_runs[] | select(.created_at >= \"$SINCE\")] | last // empty | \"id=\(.id)\nnumber=\(.run_number)\"" > found || true
+            if [ -s found ]; then cat found | tee -a "$GITHUB_OUTPUT"; exit 0; fi
+          done
+          echo "::error::The build did not appear"; exit 1
+
+  follow:
+    needs: start
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ios-retry.yml
+    with:
+      id: ${{ needs.start.outputs.id }}
+      number: ${{ needs.start.outputs.number }}
