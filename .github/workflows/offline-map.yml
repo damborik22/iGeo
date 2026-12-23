@@ -1,27 +1,33 @@
-name: Offline map build test
+name: Offline map
 
-# Manual only: this test downloads ~500 MB per job. Run it from the
-# Actions tab when offline_map.py changes. Linux only (Windows minutes
-# are billed double; the Windows path is already verified).
+# Manual only: builds the offline map of Czechia (downloads ~500 MB) and
+# publishes it as the "offline-map" release, from which the iPhone app
+# downloads it. Run it from the Actions tab when the map should be newer, or
+# with "publish" off just to test offline_map.py.
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the map for the iPhone app"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency: offline-map
 
 jobs:
   build:
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, zoom: "13", noapi: "1" }
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: web
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PMTILES_NO_API: ${{ matrix.noapi }}
-      OFFLINE_MAX_ZOOM: ${{ matrix.zoom }}
+      PMTILES_NO_API: "1"
+      OFFLINE_MAX_ZOOM: "13"
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
@@ -36,4 +42,43 @@ jobs:
         run: python -c "from server import offline_map as m;print(m.latest_planet_url())"
       - name: Extract Czechia
         timeout-minutes: 10
-        run: python -m server.offline_map out
+        run: python -m server.offline_map out --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-map
+          path: web/out/release/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  # Separate job: only this one may write to the repository.
+  publish:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: offline-map, path: map }
+      - name: Publish
+        working-directory: map
+        run: |
+          MAP=$(python3 -c "import json;print(json.load(open('cz.json'))['file'])")
+          test -f "$MAP"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Offline map of the Czech Republic for the iGeo iPhone app. The app downloads it itself: Settings › Offline map of Czechia.
+
+          Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the Open Database License (ODbL). Tiles: [Protomaps](https://protomaps.com) basemap.
+          NOTES
+          gh release view offline-map > /dev/null 2>&1 \
+            || gh release create offline-map --title "Offline map of Czechia" --notes-file "$RUNNER_TEMP/notes.md" --latest=false
+          # The map first, then cz.json that points to it, then the old maps go.
+          gh release upload offline-map "$MAP" --clobber
+          gh release upload offline-map cz.json --clobber
+          gh release view offline-map --json assets --jq '.assets[].name' | grep '^cz-.*\.pmtiles$' | grep -vxF "$MAP" \
+            | while read -r old; do gh release delete-asset offline-map "$old" --yes; done || true

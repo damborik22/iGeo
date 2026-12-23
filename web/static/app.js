@@ -528,7 +528,8 @@ function tileLayerFor(mapset, key) {
 /* ---------------- offline OSM vector map (PMTiles) ----------------
    The server builds data/cz.pmtiles (OpenStreetMap, Protomaps schema). The
    phone either streams it from the server with HTTP range requests, or
-   reads it from IndexedDB after "Download to phone" (fully offline). */
+   reads it from IndexedDB after "Download to phone" (fully offline).
+   The iPhone app keeps the map in a file instead: GCNative.offlineMap. */
 
 const OFFMAP_CHUNK = window.__offmapChunk || 4 * 1024 * 1024;   // test hook only
 
@@ -573,9 +574,11 @@ function osmLayer() {
   if (typeof protomapsL === 'undefined' || typeof pmtiles === 'undefined') return null;
   const meta = offmapMeta();
   const local = meta && meta.complete;
+  if (window.GCNative && !local) return null;      // no server to stream from
   return protomapsL.leafletLayer({
     // a local copy is read through the PMTiles reader straight from IndexedDB
-    url: local ? new pmtiles.PMTiles(new ChunkSource(meta)) : '/offline/cz.pmtiles',
+    url: window.GCNative ? window.GCNative.offlineMap.url()
+      : local ? new pmtiles.PMTiles(new ChunkSource(meta)) : '/offline/cz.pmtiles',
     maxZoom: 19,
     flavor: 'light',
     lang: LANG === 'cs' ? 'cs' : 'en',
@@ -587,6 +590,7 @@ function osmLayer() {
 const offDl = { running: false, cancel: false };
 
 async function downloadOfflineMap() {
+  if (window.GCNative) { await window.GCNative.offlineMap.toggleDownload(); return; }
   if (offDl.running) { offDl.cancel = true; return; }
   let st;
   try { st = await api('/api/offline', {}, 8000); } catch (e) {
@@ -632,6 +636,7 @@ async function downloadOfflineMap() {
 }
 
 async function deleteOfflineMap() {
+  if (window.GCNative) { await window.GCNative.offlineMap.remove(); return; }
   await DB.clearChunks();
   setOffmapMeta(null);
   if (state.mapset === 'osm') reloadBaseLayer();
@@ -646,6 +651,7 @@ function reloadBaseLayer() {
 
 let osmPoll = null;
 async function refreshOsmStatus() {
+  if (window.GCNative) { await window.GCNative.offlineMap.render(); return; }
   const meta = offmapMeta();
   const have = ((await DB.chunkKeys()) || []).length;
   let st = null;

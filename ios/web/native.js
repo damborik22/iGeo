@@ -2,7 +2,7 @@
  *
  * `call(name, args)` reaches Swift (Bridge.swift) and resolves with its reply.
  * Browser features WKWebView lacks on a custom scheme are supplied natively:
- * location, heading, wake lock, clipboard, sharing, and offline map tiles.
+ * location, heading, wake lock, clipboard, sharing, map tiles, and the offline map.
  */
 (function () {
   'use strict';
@@ -97,6 +97,23 @@
       server_unreachable: 'No connection to geocaching.com.',
       status_not_signed: 'You are not signed in to geocaching.com.',
       no_key_osm: 'No Mapy.com key in Settings – using OpenStreetMap.',
+      osm_title: 'Offline map of Czechia',
+      osm_server_missing: 'The offline map is not on this iPhone yet. Download it in Settings › Offline map of Czechia.',
+      osm_dl: 'Download map (~{0} MB)', osm_dl_unknown: 'Download map', osm_dl_resume: 'Continue download',
+      osm_dl_update: 'Download newer map (~{0} MB)',
+      osm_dl_progress: 'Downloading… {0} % of {1} MB – tap to pause',
+      osm_dl_done: 'The map is on your iPhone and works with no signal. Pick “OSM offline” in Map style.',
+      osm_del: 'Delete map from iPhone', osm_del_part: 'Delete unfinished download',
+      osm_del_confirm: 'Delete the offline map from this iPhone?',
+      osm_phone_ready: 'On this iPhone: {0} MB, data from {1} ✓', osm_phone_partial: 'Downloaded: {0} %',
+      osm_phone_none: 'Not downloaded yet. It works with no signal; Wi-Fi is best for the download.',
+      osm_keep_open: 'Keep the app open. If you leave it, the download continues when you come back.',
+      osm_newer: 'A newer map is available.',
+      osm_err_network: 'The download was interrupted. Check your signal and continue; nothing is lost.',
+      osm_err_missing: 'The map is not available for download right now. Try again later.',
+      osm_err_space: 'Not enough space on this iPhone. Free up about {0} MB and try again.',
+      osm_err_damaged: 'The downloaded map was damaged, so it was removed. Download it again.',
+      osm_err_failed: 'The map could not be saved. Try again.',
       sign_in: 'Sign in to geocaching.com', sign_out: 'Sign out',
       mapy_key: 'Mapy.com API key', mapy_save: 'Save key', mapy_get: 'Free key: developer.mapy.com',
     },
@@ -107,6 +124,23 @@
       server_unreachable: 'Bez spojení s geocaching.com.',
       status_not_signed: 'Nejsi přihlášený ke geocaching.com.',
       no_key_osm: 'V Nastavení chybí klíč Mapy.com – používám OpenStreetMap.',
+      osm_title: 'Offline mapa ČR',
+      osm_server_missing: 'Offline mapa ještě není v iPhonu. Stáhni ji v Nastavení › Offline mapa ČR.',
+      osm_dl: 'Stáhnout mapu (~{0} MB)', osm_dl_unknown: 'Stáhnout mapu', osm_dl_resume: 'Pokračovat ve stahování',
+      osm_dl_update: 'Stáhnout novější mapu (~{0} MB)',
+      osm_dl_progress: 'Stahuji… {0} % z {1} MB – klepni pro pozastavení',
+      osm_dl_done: 'Mapa je v iPhonu a funguje i bez signálu. Vyber „OSM offline“ ve Stylu mapy.',
+      osm_del: 'Smazat mapu z iPhonu', osm_del_part: 'Smazat nedokončené stahování',
+      osm_del_confirm: 'Smazat offline mapu z iPhonu?',
+      osm_phone_ready: 'V iPhonu: {0} MB, data z {1} ✓', osm_phone_partial: 'Staženo: {0} %',
+      osm_phone_none: 'Zatím nestaženo. Funguje i bez signálu; stahuj nejlépe přes Wi-Fi.',
+      osm_keep_open: 'Nech aplikaci otevřenou. Když ji opustíš, stahování bude pokračovat po návratu.',
+      osm_newer: 'Je k dispozici novější mapa.',
+      osm_err_network: 'Stahování se přerušilo. Zkontroluj signál a pokračuj, nic se neztratilo.',
+      osm_err_missing: 'Mapa teď není ke stažení. Zkus to později.',
+      osm_err_space: 'V iPhonu není dost místa. Uvolni asi {0} MB a zkus to znovu.',
+      osm_err_damaged: 'Stažená mapa byla poškozená, proto je smazaná. Stáhni ji znovu.',
+      osm_err_failed: 'Mapu se nepodařilo uložit. Zkus to znovu.',
       sign_in: 'Přihlásit ke geocaching.com', sign_out: 'Odhlásit',
       mapy_key: 'API klíč Mapy.com', mapy_save: 'Uložit klíč', mapy_get: 'Klíč zdarma: developer.mapy.com',
     },
@@ -142,8 +176,103 @@
     };
   }
 
+  /* ---- offline map of Czechia: one file on the phone (OfflineMap.swift) ---- */
+
+  const offlineMap = (function () {
+    const MB = (bytes) => Math.round(bytes / 1e6);
+    let latest = null;        // the published map, once known
+    let timer = null;
+    let screenLock = null;
+    let running = false;
+
+    // app.js reads the stored map's details from offmapMeta (see osmLayer).
+    // Returns true when the stored map has changed.
+    function remember(installed) {
+      const before = offmapVersion();
+      if (installed) localStorage.setItem('offmapMeta', JSON.stringify({ ...installed, complete: true }));
+      else localStorage.removeItem('offmapMeta');
+      return before !== offmapVersion();
+    }
+    function offmapVersion() {
+      try { return JSON.parse(localStorage.getItem('offmapMeta')).version; } catch { return undefined; }
+    }
+
+    async function keepScreenOn(on) {
+      if (on && !screenLock) screenLock = navigator.wakeLock.request();
+      else if (!on && screenLock) { const lock = screenLock; screenLock = null; await (await lock).release(); }
+    }
+
+    function show(st) {
+      const { installed, part } = st;
+      const busy = st.state === 'downloading';
+      const newer = installed && latest && latest.version !== installed.version;
+      const lines = [];
+      if (installed) lines.push(T('osm_phone_ready', MB(installed.size), installed.builtAt));
+      if (part && !busy) lines.push(T('osm_phone_partial', Math.floor((part.have / part.size) * 100)));
+      if (!installed && !part && !busy) lines.push(T('osm_phone_none'));
+      if (busy) lines.push(T('osm_keep_open'));
+      else if (st.problem) lines.push(`<span class="error-text">${T(`osm_err_${st.problem}`, MB(st.needed || 0))}</span>`);
+      else if (newer && !part) lines.push(T('osm_newer'));
+      $('osm-status').innerHTML = lines.join('<br>');
+
+      const dl = $('btn-osm-dl');
+      dl.classList.toggle('hidden', !!installed && !newer && !part && !busy);
+      if (busy) dl.textContent = part ? T('osm_dl_progress', Math.floor((part.have / part.size) * 100), MB(part.size)) : '…';
+      else if (part) dl.textContent = T('osm_dl_resume');
+      else if (latest) dl.textContent = T(installed ? 'osm_dl_update' : 'osm_dl', MB(latest.size));
+      else dl.textContent = T('osm_dl_unknown');
+      const del = $('btn-osm-del');
+      del.classList.toggle('hidden', busy || !(installed || part));
+      del.textContent = T(installed ? 'osm_del' : 'osm_del_part');
+    }
+
+    async function update() {
+      const st = await call('offlineStatus');
+      const busy = st.state === 'downloading';
+      const changed = remember(st.installed);
+      if (changed) latest = null;             // may be older than what was just stored
+      show(st);
+      keepScreenOn(busy).catch(() => {});
+      if (changed && state.mapset === 'osm') reloadBaseLayer();
+      if (changed && running && st.installed) showBanner(T('osm_dl_done'), 5000);
+      running = busy;
+      clearTimeout(timer);
+      if (busy) timer = setTimeout(() => update().catch(() => {}), 500);
+      return st;
+    }
+
+    return {
+      update,
+      // before the map is created: a restored backup has settings but not the map file
+      async sync() { remember((await call('offlineStatus')).installed); },
+      url: () => `/offline/cz.pmtiles?v=${encodeURIComponent(offmapVersion())}`,
+      async render() {
+        const st = await update();
+        if (st.state === 'downloading') return;
+        try { latest = await call('offlineLatest'); } catch { return; }      // no signal: size unknown
+        await update();
+      },
+      async toggleDownload() {
+        const st = await call('offlineStatus');
+        await call(st.state === 'downloading' ? 'offlinePause' : 'offlineDownload');
+        await update();
+      },
+      async remove() {
+        if (!window.confirm(T('osm_del_confirm'))) return;
+        await call('offlineDelete');
+        await update();
+      },
+    };
+  }());
+
+  async function api(path, opts) {
+    if (path === '/api/config') await offlineMap.sync().catch(() => {});
+    return gc.api(path, opts);
+  }
+
   window.GCNative = {
-    api: gc.api,
+    api,
+    offlineMap,
     strings,
     renderSettings,
     clearTiles: () => call('clearTiles'),

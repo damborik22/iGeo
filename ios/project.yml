@@ -13,6 +13,8 @@ targets:
   iGeo:
     type: application
     platform: iOS
+    scheme:
+      testTargets: [iGeoTests]
     sources:
       - path: App
         excludes: [www]
@@ -35,3 +37,13 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: Shows your position on the map and the direction and distance to a cache.
+  iGeoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [tests/unit]
+    dependencies:
+      - target: iGeo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cz.damborik.igeo.tests
+        GENERATE_INFOPLIST_FILE: YES

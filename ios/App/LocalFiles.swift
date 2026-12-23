@@ -3,7 +3,8 @@ import Foundation
 import WebKit
 
 /// Serves igeo://localhost/… : the bundled web UI, and map tiles under
-/// /__tile/<host>/<path>, kept on the phone so visited areas work offline.
+/// /__tile/<host>/<path>, kept on the phone so visited areas work offline, and
+/// byte ranges of the downloaded map of Czechia under /offline/cz.pmtiles.
 final class LocalFiles: NSObject, WKURLSchemeHandler {
     static let scheme = "igeo"
     private static let tileHosts: Set<String> = ["api.mapy.com", "tile.openstreetmap.org"]
@@ -12,12 +13,10 @@ final class LocalFiles: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let id = ObjectIdentifier(task)
         running[id] = Task { @MainActor [weak self] in
-            let (status, type, data) = await Self.load(task.request.url)
+            let (status, headers, data) = await Self.answer(task.request)
             // A stopped task must never be answered: WebKit throws.
             guard let self, self.running.removeValue(forKey: id) != nil, let url = task.request.url,
-                  let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: [
-                    "Content-Type": type, "Content-Length": "\(data.count)", "Cache-Control": "no-cache",
-                  ]) else { return }
+                  let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers) else { return }
             task.didReceive(response)
             task.didReceive(data)
             task.didFinish()
@@ -26,6 +25,15 @@ final class LocalFiles: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
         running.removeValue(forKey: ObjectIdentifier(task))?.cancel()
+    }
+
+    private static func answer(_ request: URLRequest) async -> (Int, [String: String], Data) {
+        if let url = request.url, url.path == "/offline/cz.pmtiles" {
+            let version = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "v" }?.value
+            return ByteRange.read(await OfflineMap.shared.file(version: version), request.value(forHTTPHeaderField: "Range"))
+        }
+        let (status, type, data) = await load(request.url)
+        return (status, ["Content-Type": type, "Content-Length": "\(data.count)", "Cache-Control": "no-cache"], data)
     }
 
     private static func load(_ url: URL?) async -> (Int, String, Data) {

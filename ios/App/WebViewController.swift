@@ -74,6 +74,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         guard ProcessInfo.processInfo.environment["SELFTEST"] == "1" else { return }
         Task {
             try? await Task.sleep(for: .seconds(6))
+            let map = try? await webView.callAsyncJavaScript(Self.offlineMapTest, contentWorld: .page)
+            print("OFFLINEMAP \(map as? String ?? "no result")")
             let js = """
             const out = { lang: navigator.language, map: !!state.map, tabs: document.querySelectorAll('#tabbar button').length };
             await DB.saveCache({ wp: 'GCTEST', name: 'x' }); out.db = !!(await DB.getCache('GCTEST')); await DB.deleteCache('GCTEST');
@@ -88,5 +90,29 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             fflush(stdout)
         }
     }
+
+    /// Downloads the made-up map from ios/tests/map_fixture.py with the real
+    /// button (unless an earlier run stored it) and looks for its water colour.
+    private static let offlineMapTest = """
+        const out = { before: !!offmapMeta() };
+        const wait = async (ok) => { for (let i = 0; i < 80 && !ok(); i++) await new Promise((r) => setTimeout(r, 500)); return ok(); };
+        try {
+          document.querySelector('[data-tab="tab-settings"]').click();
+          if (!out.before) $('btn-osm-dl').click();
+          out.stored = await wait(() => !!offmapMeta());
+          out.status = $('osm-status').innerText;
+          const r = await fetch(GCNative.offlineMap.url(), { headers: { Range: 'bytes=0-6' } });
+          out.range = `${r.status} ${r.headers.get('Content-Range')} ${await r.text()}`;
+          document.querySelector('[data-tab="tab-map"]').click();
+          $('mapset').value = 'osm'; $('mapset').onchange({ target: $('mapset') });
+          const water = () => [...document.querySelectorAll('#map canvas')].some((c) => {
+            const [red, green, blue] = c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data;
+            return red === 128 && green === 222 && blue === 234;
+          });
+          out.drawn = await wait(water);
+          out.credit = /OpenStreetMap/.test(document.querySelector('.leaflet-control-attribution').innerText);
+        } catch (e) { out.error = String(e); }
+        return JSON.stringify(out);
+        """
     #endif
 }
