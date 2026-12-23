@@ -31,7 +31,9 @@ TestFlight builds expire after 90 days, so the same workflow uploads a fresh
 build on the 3rd of every month, after the simulator check. If one month
 fails, the next still comes about 30 days before the old build expires.
 
-- **If it fails**, GitHub opens an issue called "TestFlight renewal failed",
+- **No free Mac:** GitHub drops a build when it has no Mac for it. On every
+  branch, `ios-retry.yml` then starts it again up to 4 times over a few hours.
+- **If it still fails**, GitHub opens an issue called "TestFlight renewal failed",
   assigned to the repository owner. Fix the cause, then use Actions › iPhone app ›
   Run workflow on `master`.
 - **Staying switched on:** GitHub stops schedules in public repositories after
