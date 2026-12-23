@@ -54,7 +54,7 @@ jobs:
           grep SELFTEST app.log || { tail -40 app.log; exit 1; }
           grep -q '"map":true' app.log && grep -q '"native":true' app.log && grep -q '"db":true' app.log && grep -q '"csp":"on"' app.log
           # the offline map: downloaded with the button, read by ranges, drawn
-          offline() { grep OFFLINEMAP "$1"; for want in '"stored":true' '"range":"206 bytes 0-6/[0-9]* PMTiles"' '"drawn":true' '"credit":true' "$2"; do
+          offline() { grep OFFLINEMAP "$1"; for want in '"stored":true' '"range":"206 bytes 0-6/[0-9]* PMTiles"' '"drawn":true' '"credit":true' '"pin":true' '"card":true' "$2"; do
             grep OFFLINEMAP "$1" | grep -q "$want" || { echo "missing: $want"; return 1; }; done; }
           offline app.log '"before":false'
           # radar: alert while another app is in front, then hand over and switch off
@@ -78,6 +78,7 @@ jobs:
           for i in $(seq 1 24); do sleep 5; grep -q SELFTEST offline.log && break; done
           xcrun simctl io "$ID" screenshot offline.png
           offline offline.log '"before":true'
+          python3 tests/water.py offline.png
       - name: Unit tests
         working-directory: ios
         run: |

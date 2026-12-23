@@ -17,7 +17,10 @@ final class ScreenHub: ObservableObject {
     @Published var presented: Presented?
     private var lastPresented = ""
     private(set) var texts: [String: String] = [:]
-    weak var webView: WKWebView?
+    let map = MapController()
+    weak var webView: WKWebView? {
+        didSet { map.send = { [weak self] in self?.js($0, $1) } }
+    }
 
     /// nil: not a call for this.
     func answer(_ name: String, _ args: [String: Any]) throws -> Any? {

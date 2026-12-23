@@ -1,0 +1,244 @@
+import MapLibre
+import SwiftUI
+
+/// The map. ios/web/map.js says what is on it and hears where it was moved.
+@MainActor
+final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGestureRecognizerDelegate {
+    struct Credit: Equatable { let title: String; let url: URL }
+
+    @Published private(set) var isOn = false                // the web side has a map to show
+    @Published private(set) var screen: MapScreen?
+    @Published private(set) var credits: [Credit] = []
+    /// Calls the web side.
+    var send: (_ code: String, _ arguments: [String: Any]) -> Void = { _, _ in }
+
+    private(set) lazy var view = makeView()
+    private var base: MapStyle.Base?
+    private var isStyleReady = false
+    private var shapes: [String: MLNShape] = [:]            // by source, to fill in after every change of style
+    private var selected = ""
+    private var reported = ""
+
+    /// The part of the map not covered by the search field and the tabs.
+    private static let covered = UIEdgeInsets(top: 64, left: 0, bottom: TabStrip.height, right: 0)
+
+    private func makeView() -> MLNMapView {
+        TileProtocol.install()
+        // Tiles are kept by TileStore already.
+        MLNOfflineStorage.shared.setMaximumAmbientCacheSize(0) { _ in }
+        let map = MLNMapView(frame: UIScreen.main.bounds)
+        map.delegate = self
+        map.shouldRequestAuthorizationToUseLocationServices = false     // Bridge asks
+        map.automaticallyAdjustsContentInset = false
+        map.maximumZoomLevel = 18
+        map.isPitchEnabled = false
+        map.showsUserHeadingIndicator = true
+        map.logoView.isHidden = true
+        map.attributionButton.isHidden = true           // MapOverlay shows the credits
+        map.compassViewPosition = .topLeft
+        map.compassViewMargins = CGPoint(x: 12, y: 130)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        for other in map.gestureRecognizers ?? [] {
+            if let other = other as? UITapGestureRecognizer, other.numberOfTapsRequired > 1 { tap.require(toFail: other) }
+        }
+        tap.delegate = self
+        map.addGestureRecognizer(tap)
+        return map
+    }
+
+    // MARK: From the web side
+
+    /// nil: not a call for the map.
+    func answer(_ name: String, _ args: [String: Any]) async throws -> Any? {
+        switch name {
+        case "mapOpen":         // also after the web side was loaded again
+            isOn = true
+            screen = nil
+            shapes = [:]
+            selected = ""
+            reported = ""
+            return "native"
+        case "mapScreen":
+            screen = try MapScreen(json: args["json"] as? String ?? "")
+            select(screen?.card?.id ?? "")
+        case "mapStyle": try await setStyle(args)
+        case "mapPins": try setShape(MapStyle.pins, args)
+        case "mapMarks": try setShape(MapStyle.marks, args)
+        case "mapMove": move(args)
+        case "mapPosition": view.showsUserLocation = true
+        case "mapFollow":
+            let mode: MLNUserTrackingMode = args["on"] as? Bool == true ? .follow : .none
+            if view.userTrackingMode != mode { view.userTrackingMode = mode }
+        #if DEBUG
+        case "mapProbe": return probe(tapsCenter: args["tap"] as? Bool ?? false)
+        #endif
+        default: return nil
+        }
+        return true
+    }
+
+    private func setStyle(_ args: [String: Any]) async throws {
+        credits = (args["credits"] as? [[String: String]] ?? []).compactMap { credit in
+            guard let title = credit["title"], let url = URL(string: credit["url"] ?? "") else { return nil }
+            return Credit(title: title, url: url)
+        }
+        let new: MapStyle.Base
+        if let tiles = args["tiles"] as? String {
+            new = .tiles(tiles)
+        } else if let file = await OfflineMap.shared.installedFile {
+            new = .offline(file: file, lang: args["lang"] as? String == "cs" ? "cs" : "en")
+        } else { throw BridgeError.unavailable }
+        guard new != base, let assets = Bundle.main.resourceURL?.appendingPathComponent("map", isDirectory: true) else { return }
+        let json = try MapStyle.json(new, assets: assets)
+        base = new
+        isStyleReady = false
+        view.styleJSON = json
+    }
+
+    private func setShape(_ source: String, _ args: [String: Any]) throws {
+        shapes[source] = try MLNShape(data: Data((args["json"] as? String ?? "").utf8), encoding: String.Encoding.utf8.rawValue)
+        fill(source)
+    }
+
+    private func fill(_ source: String) {
+        guard isStyleReady, let shape = shapes[source] else { return }
+        (view.style?.source(withIdentifier: source) as? MLNShapeSource)?.shape = shape
+    }
+
+    private func select(_ wp: String) {
+        guard wp != selected else { return }
+        selected = wp
+        showSelected()
+    }
+
+    private func showSelected() {
+        guard isStyleReady, let layer = view.style?.layer(withIdentifier: "selected") as? MLNSymbolStyleLayer else { return }
+        layer.predicate = NSPredicate(format: "wp == %@", selected)
+    }
+
+    private func move(_ args: [String: Any]) {
+        func point(_ value: [String: Any]) -> Geo.Point? {
+            guard let lat = value["lat"] as? Double, let lon = value["lon"] as? Double, abs(lat) <= 85, abs(lon) <= 180 else { return nil }
+            return .init(lat: lat, lon: lon)
+        }
+        let animated = args["jump"] as? Bool != true && view.window != nil
+        if let fit = args["fit"] as? [[String: Any]] {
+            let room = visibleRect.insetBy(dx: 60, dy: 70)
+            guard let target = MapStyle.fit(fit.compactMap(point), width: room.width, height: room.height, maxZoom: args["maxZoom"] as? Double ?? 16) else { return }
+            view.setCenter(.init(latitude: target.center.lat, longitude: target.center.lon), zoomLevel: target.zoom, animated: animated)
+        } else if let target = point(args) {
+            view.setCenter(.init(latitude: target.lat, longitude: target.lon), zoomLevel: args["zoom"] as? Double ?? view.zoomLevel, animated: animated)
+        }
+    }
+
+    // MARK: To the web side
+
+    private var visibleRect: CGRect {
+        view.bounds.inset(by: view.safeAreaInsets).inset(by: Self.covered)
+    }
+
+    private func report() {
+        guard isOn, visibleRect.width > 0, visibleRect.height > 0 else { return }
+        let bounds = view.convert(visibleRect, toCoordinateBoundsFrom: view)
+        let center = view.centerCoordinate
+        let place = ["lat": center.latitude, "lon": center.longitude, "zoom": view.zoomLevel,
+                     "n": bounds.ne.latitude, "e": bounds.ne.longitude, "s": bounds.sw.latitude, "w": bounds.sw.longitude]
+        let text = place.sorted { $0.key < $1.key }.map { String(format: "%.6f", $0.value) }.joined(separator: " ")
+        guard text != reported else { return }
+        reported = text
+        send("GCNative.map.moved(place)", ["place": place])
+    }
+
+    func act(_ id: String, _ event: String = "tap", _ value: String = "") {
+        send("GCNative.ui.act('map', id, event, value).catch(() => {})", ["id": id, "event": event, "value": value])
+    }
+
+    // MARK: MapLibre
+
+    func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+        isStyleReady = true
+        shapes.keys.forEach(fill)
+        showSelected()
+    }
+
+    func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? { PinPicture.image(named: imageName) }
+
+    func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { report() }
+
+    // The first place on screen, and a change of size, are not a "region change".
+    func mapViewDidBecomeIdle(_ mapView: MLNMapView) { report() }
+
+    func mapView(_ mapView: MLNMapView, didChange mode: MLNUserTrackingMode, animated: Bool) {
+        if mode == .none { send("GCNative.map.dragged()", [:]) }
+    }
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    @objc private func tapped(_ gesture: UITapGestureRecognizer) { tap(gesture.location(in: view)) }
+
+    private func tap(_ point: CGPoint) {
+        let finger = CGRect(x: point.x - 10, y: point.y - 10, width: 20, height: 20)
+        func features(_ layer: String) -> [MLNFeature] { view.visibleFeatures(in: finger, styleLayerIdentifiers: [layer]) }
+        if !features("place").isEmpty { return send("GCNative.map.tapped({ place: true })", [:]) }
+        for layer in ["selected", "pins"] {
+            if let wp = features(layer).first?.attribute(forKey: "wp") as? String { return send("GCNative.map.tapped({ wp })", ["wp": wp]) }
+        }
+        if let cluster = features("clusters").first as? MLNPointFeatureCluster, let source = view.style?.source(withIdentifier: MapStyle.pins) as? MLNShapeSource {
+            let zoom = source.zoomLevel(forExpanding: cluster)
+            view.setCenter(cluster.coordinate, zoomLevel: zoom > 0 ? min(zoom, 18) : view.zoomLevel + 2, animated: true)
+            return
+        }
+        send("GCNative.map.tapped({})", [:])
+    }
+
+    #if DEBUG
+    /// For SelfTest: what is really drawn.
+    private func probe(tapsCenter: Bool) -> [String: Any] {
+        func count(_ layer: String) -> Int { view.visibleFeatures(in: view.bounds, styleLayerIdentifiers: [layer]).count }
+        if tapsCenter {
+            let tip = view.convert(view.centerCoordinate, toPointTo: view)
+            tap(CGPoint(x: tip.x, y: tip.y - 20))
+        }
+        return ["water": count("water"), "pins": count("pins"), "card": screen?.card?.id ?? "", "credits": credits.map(\.title).joined(separator: " ")]
+    }
+    #endif
+}
+
+struct MapView: UIViewRepresentable {
+    let map: MapController
+    func makeUIView(context: Context) -> MLNMapView { map.view }
+    func updateUIView(_ view: MLNMapView, context: Context) {}
+}
+
+/// Gives MapLibre the tiles from TileStore, which keeps them for places without signal.
+final class TileProtocol: URLProtocol, @unchecked Sendable {
+    private static let hosts: Set<String> = ["api.mapy.com", "tile.openstreetmap.org"]
+    private var work: Task<Void, Never>?
+
+    static func install() {
+        let config = URLSessionConfiguration.default
+        config.protocolClasses = [TileProtocol.self] + (config.protocolClasses ?? [])
+        config.urlCache = nil
+        MLNNetworkConfiguration.sharedManager.sessionConfiguration = config
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { hosts.contains(request.url?.host ?? "") }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        work = Task {
+            let data = await TileStore.shared.tile(url)
+            guard !Task.isCancelled else { return }
+            guard let data, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Cache-Control": "max-age=86400"]) else {
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))      // MapLibre tries again later
+                return
+            }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    override func stopLoading() { work?.cancel() }
+}

@@ -524,6 +524,9 @@ function mapyRouteURL(target) {
 
 /* ---------------- map & pins ---------------- */
 
+// The map of the iPhone app, drawn by Swift (ios/web/map.js); null everywhere else.
+const nativeMap = () => (window.GCNative && window.GCNative.map.isOn() ? window.GCNative.map : null);
+
 function tileLayerFor(mapset, key) {
   if (mapset === 'osm') {
     const osm = osmLayer();
@@ -663,6 +666,7 @@ async function deleteOfflineMap() {
 }
 
 function reloadBaseLayer() {
+  if (nativeMap()) { nativeMap().style(state.mapset, state.config.mapyApiKey, offmapLocalReady()); return; }
   if (state.tileLayer) state.map.removeLayer(state.tileLayer);
   state.tileLayer = tileLayerFor(state.mapset, state.config.mapyApiKey).addTo(state.map);
   state.tileLayer.bringToBack?.();
@@ -770,16 +774,29 @@ function calloutHTML(c) {
 }
 
 function initMap() {
-  const last = JSON.parse(localStorage.getItem('lastView') || 'null');
-  state.map = L.map('map', { zoomControl: false, maxZoom: 19 })
-    .setView(last ? [last.lat, last.lon] : [50.083, 14.417], last ? last.z : 14);
+  const last = JSON.parse(localStorage.getItem('lastView') || 'null') || { lat: 50.083, lon: 14.417, z: 14 };
+  if (nativeMap()) state.map = nativeMap().create(last.lat, last.lon, last.z);
+  else state.map = L.map('map', { zoomControl: false, maxZoom: 19 }).setView([last.lat, last.lon], last.z);
 
-  state.tileLayer = tileLayerFor(state.mapset, state.config.mapyApiKey).addTo(state.map);
+  reloadBaseLayer();
   if (!state.config.mapyApiKey) {
     showBanner(T('no_key_osm'), 6000);
     $('mapset').querySelectorAll('option:not([value="osm"])').forEach((o) => { o.disabled = true; });
   }
 
+  if (!nativeMap()) initCluster();
+
+  state.map.on('moveend', () => {
+    const c = state.map.getCenter();
+    localStorage.setItem('lastView', JSON.stringify({ lat: c.lat, lon: c.lng, z: state.map.getZoom() }));
+    scheduleSearch();
+  });
+  state.map.on('dragstart', () => setFollow(false));
+  if (!nativeMap()) installDoubleTapZoom();
+  scheduleSearch();
+}
+
+function initCluster() {
   state.cluster = L.markerClusterGroup({
     showCoverageOnHover: false,
     maxClusterRadius: 46,
@@ -794,15 +811,6 @@ function initMap() {
     },
   });
   state.map.addLayer(state.cluster);
-
-  state.map.on('moveend', () => {
-    const c = state.map.getCenter();
-    localStorage.setItem('lastView', JSON.stringify({ lat: c.lat, lon: c.lng, z: state.map.getZoom() }));
-    scheduleSearch();
-  });
-  state.map.on('dragstart', () => setFollow(false));
-  installDoubleTapZoom();
-  scheduleSearch();
 }
 
 function installDoubleTapZoom() {
@@ -876,6 +884,7 @@ async function runSearch() {
     return;
   }
   const b = state.map.getBounds();
+  if (b.getNorth() === b.getSouth()) return;      // the map is not on screen yet
   const key = [b.getNorth(), b.getEast(), b.getSouth(), b.getWest()]
     .map((v) => v.toFixed(4)).join(',');
   if (key === state.lastBboxKey) return;
@@ -1000,6 +1009,27 @@ function pinSig(c) {
 }
 
 function applyFilters() {
+  if (nativeMap()) nativeMap().pins([...state.cacheData.values()].filter((c) => c.lat != null && matchesFilter(c)));
+  else updateMarkers();
+  // cap memory: drop offscreen-and-old data when it grows huge
+  // (must stay above SUMMARY_LIMIT, or restored map memory gets thrown away)
+  if (state.cacheData.size > 6000) {
+    const b = state.map.getBounds();
+    for (const [wp, c] of state.cacheData) {
+      if (state.cacheData.size <= 4500) break;
+      if (!b.contains([c.lat, c.lon])) {
+        const m = state.markers.get(wp);
+        if (m) { state.cluster.removeLayer(m); state.markers.delete(wp); }
+        state.cacheData.delete(wp);
+      }
+    }
+  }
+  updateFilterBadge();
+  if (state.view === 'list') renderLiveList();
+  radarWatchSoon();
+}
+
+function updateMarkers() {
   for (const [wp, c] of state.cacheData) {
     const show = matchesFilter(c);
     const existing = state.markers.get(wp);
@@ -1023,22 +1053,6 @@ function applyFilters() {
       state.markers.delete(wp);
     }
   }
-  // cap memory: drop offscreen-and-old data when it grows huge
-  // (must stay above SUMMARY_LIMIT, or restored map memory gets thrown away)
-  if (state.cacheData.size > 6000) {
-    const b = state.map.getBounds();
-    for (const [wp, c] of state.cacheData) {
-      if (state.cacheData.size <= 4500) break;
-      if (!b.contains([c.lat, c.lon])) {
-        const m = state.markers.get(wp);
-        if (m) { state.cluster.removeLayer(m); state.markers.delete(wp); }
-        state.cacheData.delete(wp);
-      }
-    }
-  }
-  updateFilterBadge();
-  if (state.view === 'list') renderLiveList();
-  radarWatchSoon();
 }
 
 function activeFilterCount() {
@@ -1097,11 +1111,18 @@ function searchPinIcon() {
   });
 }
 
+function removeSearchPin() {
+  if (nativeMap()) nativeMap().place(null);
+  if (state.searchMarker) { state.map.removeLayer(state.searchMarker); state.searchMarker = null; }
+}
+
 function panWithPin(lat, lon, zoom) {
-  if (state.searchMarker) state.map.removeLayer(state.searchMarker);
-  state.searchMarker = L.marker([lat, lon], { icon: searchPinIcon(), zIndexOffset: 1000 })
-    .addTo(state.map)
-    .on('click', () => { state.map.removeLayer(state.searchMarker); state.searchMarker = null; });
+  removeSearchPin();
+  if (nativeMap()) nativeMap().place({ lat, lon });
+  else {
+    state.searchMarker = L.marker([lat, lon], { icon: searchPinIcon(), zIndexOffset: 1000 })
+      .addTo(state.map).on('click', removeSearchPin);
+  }
   setFollow(false);
   state.map.setView([lat, lon], zoom ?? Math.max(state.map.getZoom(), 15));
 }
@@ -1208,7 +1229,7 @@ function initSearch() {
     input.value = '';
     clear.classList.add('hidden');
     hideSearchResults();
-    if (state.searchMarker) { state.map.removeLayer(state.searchMarker); state.searchMarker = null; }
+    removeSearchPin();
   };
 }
 
@@ -1291,6 +1312,7 @@ function setView(view) {
 function setFollow(on) {
   state.follow = on;
   $('btn-locate').classList.toggle('active', on);
+  if (nativeMap()) nativeMap().follow(on);
 }
 
 function nearestUnfound() {
@@ -1323,7 +1345,8 @@ function startGeolocation() {
 function onPosition(pos) {
   state.lastPosition = pos;
   const ll = [pos.coords.latitude, pos.coords.longitude];
-  if (!state.posMarker) {
+  if (nativeMap()) nativeMap().showPosition();      // draws and follows it itself
+  else if (!state.posMarker) {
     state.posMarker = L.circleMarker(ll, {
       radius: 7, color: '#fff', weight: 2, fillColor: '#1d6ae5', fillOpacity: 1,
     }).addTo(state.map);
@@ -1334,7 +1357,7 @@ function onPosition(pos) {
     state.posMarker.setLatLng(ll);
     state.accCircle.setLatLng(ll).setRadius(pos.coords.accuracy);
   }
-  if (state.follow) state.map.panTo(ll);
+  if (state.follow && !nativeMap()) state.map.panTo(ll);
   if (state.compassTarget) updateCompass();
   if (state.navTarget) updateNavOverlay();
   if (state.radar.on) radarCheck();
@@ -1465,7 +1488,7 @@ function radarCheck() {
     r.alerted.set(nearest.c.wp, now);
     if (window.GCNative) window.GCNative.radar.alerted(nearest.c.wp, now);
     radarBeep();
-    if (window.GCNative) window.GCNative.ui.say(`${nearest.c.name} – ${fmtDist(nearest.d)}`, 15000);      // on another tab
+    if (window.GCNative) window.GCNative.ui.sayElsewhere(`${nearest.c.name} – ${fmtDist(nearest.d)}`, 15000);
     const el = $('radar-alert');
     el.innerHTML = `<b>${esc(nearest.c.name)}</b>${T('radar_away', Math.round(nearest.d))}`;
     el.classList.remove('hidden');
@@ -2391,6 +2414,7 @@ function updateNavOverlay() {
   const t = state.navTarget;
   const map = state.map;
   if (!map) return;
+  if (nativeMap()) nativeMap().way(herePos(), t);
   if (!t) {
     $('nav-chip').classList.add('hidden');
     if (state.navRing) { map.removeLayer(state.navRing); state.navRing = null; }
@@ -2401,6 +2425,7 @@ function updateNavOverlay() {
   $('nav-chip').classList.remove('hidden');
   $('nav-chip-name').textContent = t.name;
   $('nav-chip-dist').textContent = here ? fmtDist(distanceM(here, t)) : '';
+  if (nativeMap()) return;
   if (!state.navRing) {
     state.navRing = L.circleMarker([t.lat, t.lon], {
       radius: 24, color: '#e53935', weight: 3, fill: false, interactive: false,
@@ -2770,7 +2795,7 @@ async function boot() {
     startGeolocation();
     setFollow(true);
     const here = herePos();
-    if (here) state.map.panTo([here.lat, here.lon]);
+    if (here && !nativeMap()) state.map.panTo([here.lat, here.lon]);
   };
   $('btn-radar').onclick = toggleRadar;
   $('btn-savearea').onclick = saveArea;
@@ -2814,8 +2839,7 @@ async function boot() {
       api('/api/offline', {}, 5000).then((st) => { if (!st.ready) showBanner(T('osm_server_missing'), 4500); })
         .catch(() => showBanner(T('osm_not_on_phone'), 4500));
     }
-    state.map.removeLayer(state.tileLayer);
-    state.tileLayer = tileLayerFor(state.mapset, state.config.mapyApiKey).addTo(state.map);
+    reloadBaseLayer();
   };
   $('radar-radius').value = String(state.radar.radius);
   $('radar-radius').onchange = (e) => {

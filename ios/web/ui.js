@@ -15,6 +15,7 @@ window.GCUI = function createUI(call) {
   let presented = null;         // 'live' or 'filter', shown over the map
   let cacheOpen = false;        // the page of a cache, or the form to change a sent log
   let path = [];                // pages opened from it: 'cache-log', 'cache-logs', …
+  let card = null;              // the cache tapped on the map
   let mine = null;              // the user's own logs on that cache: { wp, logs, error }
   const sent = {};
   const ranks = {};
@@ -127,7 +128,31 @@ window.GCUI = function createUI(call) {
   const page = (title, build) => () => ({ title: T(title), ...(state.detail ? build(state.detail) : { sections: [] }) });
   const listOr = (rows, empty) => ({ sections: [{ rows }], empty });
 
+  /* ---- over the map ---- */
+
+  function mapCard(wp) {
+    const c = state.cacheData.get(wp);
+    if (!c) return undefined;
+    const { id, title, badge, trailing } = cacheRow(c, herePos());
+    return { id, kind: 'item', title, badge, note: c.status && c.status !== 'enabled' ? `⚠ ${T(c.status === 'archived' ? 'st_archived' : 'st_disabled')}` : '',
+      options: [[T('distance'), trailing], [T('difficulty'), c.difficulty], [T('terrain'), c.terrain], [T('size'), c.size], ['♥', c.favorites ?? 0]]
+        .filter(([, v]) => v != null && v !== '').map(([label, value]) => ({ label, value: String(value) })) };
+  }
+
   const screens = {
+    map: () => ({
+      texts: { search: T('search_ph'), clear: T('map_clear'), list: T('seg_list'), filters: T('filters'), more: T('map_more'), locate: T('map_locate'),
+        nearest: T('map_nearest'), radar: 'Radar', live: T('map_live'), save: T('map_save'), close: T('close') },
+      filterCount: activeFilterCount(),
+      isRadarOn: state.radar.on, isLive: state.live, isFollowing: !!state.follow,
+      ...(shown('search-spinner') && { busy: $('search-spinner').textContent.trim() }),
+      ...(shown('radar-alert') && { alert: [...$('radar-alert').childNodes].map((x) => x.textContent.trim()).join(' – ') }),
+      ...(state.navTarget && { target: { name: state.navTarget.name, distance: $('nav-chip-dist').textContent } }),
+      places: shown('search-results') ? [...document.querySelectorAll('#search-results li')].map((li, i) => ({ id: li.dataset.i ? String(i) : '',
+        title: (li.firstElementChild || li).textContent, ...(li.children[1] && { subtitle: li.children[1].textContent }) })) : [],
+      ...(card && { card: mapCard(card) }),
+    }),
+
     cache() {
       const code = $('sheet-code').textContent;
       if (state.detail) return cachePage(state.detail);
@@ -245,9 +270,9 @@ window.GCUI = function createUI(call) {
     const text = JSON.stringify(screen);
     if (sent[name] === text) return;
     sent[name] = text;
-    await call('uiScreen', { name, json: text });
+    await (name === 'map' ? call('mapScreen', { json: text }) : call('uiScreen', { name, json: text }));
   }
-  const visible = () => (cacheOpen ? path[path.length - 1] || 'cache' : presented || (tab === 'tab-map' ? null : tab));
+  const visible = () => (cacheOpen ? path[path.length - 1] || 'cache' : presented || (tab !== 'tab-map' ? tab : window.GCNative.map.isOn() ? 'map' : null));
   async function update() {
     const name = isNative && visible();
     if (!name) return;
@@ -316,6 +341,23 @@ window.GCUI = function createUI(call) {
     },
 
     live: (id) => openDetail(id),
+
+    map(id, event, value) {
+      const input = $('search-input');
+      if (id === 'search') {
+        input.value = value;
+        return event === 'submit' ? input.onkeydown({ key: 'Enter' }) : input.oninput();
+      }
+      if (id === 'card') return openDetail(card);
+      if (id === 'uncard') { card = null; return undefined; }
+      if (id === 'list') return setView('list');
+      if (id === 'busy') { const stop = $('search-spinner').onclick; return stop && stop(); }
+      if (id === 'place') { const found = document.querySelector(`#search-results li[data-i="${Number(value)}"]`); return found && found.onclick(); }
+      const buttons = { clear: 'search-clear', filter: 'btn-filter', locate: 'btn-locate', nearest: 'btn-nearest', radar: 'btn-radar', live: 'btn-live', save: 'btn-savearea',
+        target: 'nav-chip-open', untarget: 'nav-chip-clear', alert: 'radar-alert' };
+      press(buttons[id]);          // some run for minutes: not waited for
+      return undefined;
+    },
 
     async 'tab-saved'(id, event) {
       if (event === 'delete') { await DB.deleteCache(id); return refreshSaved(); }
@@ -389,6 +431,11 @@ window.GCUI = function createUI(call) {
       }, 0);
     },
     changed: updateSoon,
+    mapTapped({ wp, place }) {
+      if (place) removeSearchPin();
+      else card = wp || null;
+      updateSoon();
+    },
     // The compass opens next: nothing may be in its way.
     leave() { if (isNative && presented) { presented = null; call('uiPresent', { name: '' }).catch(() => {}); } },
     // Returns whether the app shows it itself.
@@ -401,6 +448,9 @@ window.GCUI = function createUI(call) {
       return true;
     },
     say(text, ms) { if (isNative && visible()) call('uiSay', { text, seconds: (ms || 4000) / 1000 }).catch(() => {}); },
+
+    // The radar's own alert is over the map already.
+    sayElsewhere(text, ms) { if (visible() !== 'map') this.say(text, ms); },
 
     /* called by Swift */
     cacheClosed() { if (cacheOpen) closeSheet(); },

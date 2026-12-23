@@ -94,6 +94,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
             return ["version": info["CFBundleShortVersionString"] as? String ?? "?", "build": info["CFBundleVersion"] as? String ?? "?"]
         default:
             if let answer = try hub.answer(name, args) { return answer }
+            if let answer = try await hub.map.answer(name, args) { return answer }
             guard let answer = try await LogQueue.shared.answer(name, args) else { throw BridgeError.unknown(name) }
             return answer
         }

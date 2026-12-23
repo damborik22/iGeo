@@ -203,6 +203,7 @@
       radar_on: 'Radar on – alerts within {0} m, even with the phone locked.',
       gps_stale: 'No fresh GPS position for {0}', compass_calibrate: 'Compass is inaccurate – move the iPhone in a figure of eight.',
       no_heading: 'No compass, arrow relative to north', location_denied: 'Location is off. Allow it in iPhone Settings › iGeo.',
+      distance: 'Distance', map_clear: 'Clear search', map_more: 'More', map_locate: 'My location', map_nearest: 'Compass to the nearest unfound cache', map_live: 'Load caches as you move the map', map_save: 'Save this area offline',
       tap_to_copy: 'Tap to copy', date: 'Date', log_unfinished: 'Finish your log', mapy_go: 'Navigate', mapy_see: 'Mapy.cz',
       remove: 'Delete', confirm_del_log: 'Delete this log? It has not been sent.', quicklog_saved: '✓ Draft saved — finish it in Logs',
       directions: 'N NE E SE S SW W NW',
@@ -239,6 +240,7 @@
       radar_on: 'Radar zapnut – upozorní do {0} m, i při zamčeném telefonu.',
       gps_stale: 'Poloha je stará {0}, GPS teď nemá signál', compass_calibrate: 'Kompas je nepřesný – zakruž iPhonem do osmičky.',
       no_heading: 'Bez kompasu, šipka vůči severu', location_denied: 'Poloha je vypnutá. Povol ji v Nastavení iPhonu › iGeo.',
+      distance: 'Vzdálenost', map_clear: 'Smazat hledání', map_more: 'Další', map_locate: 'Moje poloha', map_nearest: 'Kompas k nejbližší nenalezené keši', map_live: 'Načítat keše při posunu mapy', map_save: 'Uložit tuto oblast offline',
       tap_to_copy: 'Klepnutím zkopíruješ', date: 'Datum', log_unfinished: 'Dokončit log', mapy_go: 'Navigovat', mapy_see: 'Mapy.cz',
       remove: 'Smazat', confirm_del_log: 'Smazat tento log? Ještě nebyl odeslaný.', quicklog_saved: '✓ Koncept uložen — dokončíš v Logách',
       directions: 'S SV V JV J JZ Z SZ',
@@ -368,7 +370,7 @@
   }());
 
   async function api(path, opts) {
-    if (path === '/api/config') await Promise.all([offlineMap.sync(), logs.open()].map((p) => p.catch(() => {})));
+    if (path === '/api/config') await Promise.all([offlineMap.sync(), logs.open(), window.GCNative.map.open()].map((p) => p.catch(() => {})));
     if (path === '/api/log') return logs.post(JSON.parse(opts.body));
     return gc.api(path, opts);
   }
@@ -376,6 +378,7 @@
   window.GCNative = {
     api,
     ui: window.GCUI(call),
+    map: window.GCMap(call),
     offlineMap,
     strings,
     radar,

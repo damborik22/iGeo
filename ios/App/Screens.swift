@@ -1,13 +1,24 @@
 import SwiftUI
 
-/// The whole app: the web view with the map, and over it the native tabs and lists.
+/// The whole app: the map, and over it the native tabs and lists.
 struct RootView: View {
     @StateObject private var hub = ScreenHub()
 
+    var body: some View { RootLayout(hub: hub, map: hub.map) }
+}
+
+private struct RootLayout: View {
+    @ObservedObject var hub: ScreenHub
+    @ObservedObject var map: MapController
+
     var body: some View {
         ZStack(alignment: .bottom) {
-            WebScreen(hub: hub).ignoresSafeArea()
-                .accessibilityHidden(showsList)
+            WebScreen(hub: hub).ignoresSafeArea()       // runs the app; seen only until the map is there
+                .accessibilityHidden(showsList || map.isOn)
+            if map.isOn {
+                MapView(map: map).ignoresSafeArea().accessibilityHidden(true)       // the list says the same
+                MapOverlay(map: map).opacity(showsList ? 0 : 1).accessibilityHidden(showsList)
+            }
             if showsList {
                 NavigationStack { ScreenView(hub: hub, name: hub.tab) }
                     .id(hub.tab)        // a new tab starts at the top
@@ -15,7 +26,7 @@ struct RootView: View {
             }
             if !hub.tabs.isEmpty { TabStrip(hub: hub) }
         }
-        .modifier(Message(text: showsList ? hub.message : nil, bottom: TabStrip.height + 12))
+        .modifier(Message(text: showsList || map.isOn ? hub.message : nil, bottom: TabStrip.height + 12))
         .tint(.brand)
         .ignoresSafeArea(.keyboard)
         .sheet(item: $hub.presented, onDismiss: hub.dismissed) { shown in
@@ -94,7 +105,7 @@ extension Color {
 }
 
 /// Not a TabView: that would take the web view off screen, and iOS then pauses the map and the radar.
-private struct TabStrip: View {
+struct TabStrip: View {
     static let height: CGFloat = 49
     private static let symbols = ["tab-map": "map.fill", "tab-logs": "square.and.pencil", "tab-saved": "square.and.arrow.down.fill", "tab-settings": "gearshape.fill"]
     @ObservedObject var hub: ScreenHub
@@ -373,7 +384,7 @@ private struct RowView: View {
     }
 }
 
-private struct BadgeView: View {
+struct BadgeView: View {
     let badge: Screen.Row.Badge
     let size: CGFloat
 

@@ -36,7 +36,7 @@ const evil = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script
   + '<map name="m"><area href="https://x.example"></map><a href="/geocache/GC1">odkaz</a><!-- x -->';
 const detail = pick('detail', 'cache_hint_lazy_loading').replace(/(id="ctl00_ContentBody_LongDescription"[^>]*>)/, `$1${evil}`);
 
-const n = { ui: [], nativeUI: false, mode: 'ok', calls: [], posts: [], radar: [], radarState: { on: false, alerted: {} }, notify: true, offline: { state: 'idle' } };
+const n = { ui: [], map: {}, mapScreens: [], moves: [], nativeUI: false, mode: 'ok', calls: [], posts: [], radar: [], radarState: { on: false, alerted: {} }, notify: true, offline: { state: 'idle' } };
 const reply = (status, body, url, headers = {}) => ({ status, body: typeof body === 'string' ? body : JSON.stringify(body), url, headers });
 const logs = require('./fake-logs')(async (args) => native({ name: 'http', args }));
 function native({ name, args }) {
@@ -46,6 +46,9 @@ function native({ name, args }) {
   if (name === 'radarState') return n.radarState;
   if (name === 'compass') { n.compass = args; return { result: 'map', draft: false }; }
   if (name.startsWith('ui')) { n.ui.push({ ...args, name_: args.name, name }); return name === 'uiReady' && n.nativeUI ? { tab: 'tab-map' } : true; }
+  if (name === 'mapOpen') return n.nativeUI ? 'native' : true;
+  if (name === 'mapMove') { n.moves.push(args); return true; }
+  if (name.startsWith('map')) { n.map[name] = args.json ? JSON.parse(args.json) : args; if (name === 'mapScreen') n.mapScreens.push(args.json); return true; }
   if (name === 'radarAskNotifications') return n.notify;
   if (name === 'isSignedIn') return n.mode !== 'signedout';
   if (name === 'signIn') { n.mode = 'ok'; return true; }
@@ -213,6 +216,35 @@ function native({ name, args }) {
   const act = (...a) => page.evaluate((x) => GCNative.ui.act(...x), a);
   const go = async (id) => { await page.evaluate((i) => document.querySelector(`[data-tab="${i}"]`).click(), id); await page.waitForTimeout(400); };
   const rows = (s) => s.sections.flatMap((x) => x.rows);
+  // the native map: Swift reports where it is, and gets pins and drawings
+  const over = () => n.map.mapScreen; const wait = (ms) => page.waitForTimeout(ms);
+  const moved = (la, lo, zoom) => page.evaluate((v) => GCNative.map.moved(v), { lat: la, lon: lo, zoom, n: la + 0.01, s: la - 0.01, e: lo + 0.02, w: lo - 0.02 });
+  check('map: no web map, starts where it was', await page.locator('.leaflet-container').count() === 0 && n.moves[0].jump === true && Math.abs(n.moves[0].lat - lat) < 0.2, JSON.stringify(n.moves[0]));
+  check('map: base with its credits', /tile\.openstreetmap|api\.mapy/.test(n.map.mapStyle.tiles) && n.map.mapStyle.credits.every((c) => c.title && /^https:/.test(c.url)), JSON.stringify(n.map.mapStyle));
+  const searches = n.calls.filter((c) => c === 'http').length; await moved(lat, lon, 14); await wait(1500);
+  check('map: a move searches there and is remembered', n.calls.filter((c) => c === 'http').length > searches && await page.evaluate(() => JSON.parse(localStorage.getItem('lastView')).z) === 15);
+  const pin = n.map.mapPins.features.find((f) => f.properties.wp === 'GC9HJ2J');
+  check('map: pin', pin && /^pin\|☺\|#[0-9a-f]{6}\|$/.test(pin.properties.icon) && Math.abs(pin.geometry.coordinates[1] - lat) < 1e-6, JSON.stringify(pin));
+  await page.evaluate(() => GCNative.map.tapped({ wp: 'GC9HJ2J' })); await wait(100);
+  check('map: card of the tapped cache', over().card.id === 'GC9HJ2J' && over().card.options.length >= 4 && over().card.options.every((o) => o.label && o.value) && Object.values(over().texts).every((t) => t && !/_/.test(t)), JSON.stringify(over()));
+  await act('map', 'card', 'tap', ''); await wait(500);
+  check('map: the card opens the page', lastUI('uiCache').open === true && sent('cache').title === 'GC9HJ2J');
+  await page.evaluate(() => GCNative.ui.cacheClosed()); await wait(100); await page.evaluate(() => GCNative.map.tapped({})); await wait(100);
+  check('map: a tap beside it closes the card', !over().card);
+  await act('map', 'search', 'change', '50.1, 14.4'); await act('map', 'search', 'submit', '50.1, 14.4'); await wait(100);
+  check('map: search by coordinates', n.moves[n.moves.length - 1].lat === 50.1 && n.map.mapMarks.features.some((f) => f.properties.kind === 'place'), JSON.stringify(n.moves[n.moves.length - 1]));
+  await page.evaluate(() => GCNative.map.tapped({ place: true })); await wait(100);
+  check('map: its pin goes away with a tap', !n.map.mapMarks.features.some((f) => f.properties.kind === 'place'));
+  await act('map', 'locate', 'tap', ''); await page.evaluate(([la, lo]) => GCNative.onLocation({ lat: la - 0.009, lon: lo, acc: 5, alt: 0, t: Date.now() }), [lat, lon]); await wait(100);
+  check('map: follows the position', n.map.mapFollow.on === true && over().isFollowing === true && !!n.map.mapPosition);
+  await page.evaluate(() => GCNative.map.dragged()); await wait(100);
+  check('map: until it is dragged', n.map.mapFollow.on === false && over().isFollowing === false);
+  await page.evaluate(([la, lo]) => setNavTarget({ wp: 'GC9HJ2J', name: 'Cíl', lat: la, lon: lo }), [lat, lon]); await wait(1100);
+  check('map: way to the target of the compass', over().target.distance === '1.0 km' && ['way', 'target'].every((k) => n.map.mapMarks.features.some((f) => f.properties.kind === k)));
+  await act('map', 'untarget', 'tap', ''); await wait(100);
+  check('map: and without it', !over().target && !n.map.mapMarks.features.length);
+  await act('map', 'live', 'tap', ''); await wait(100); const off = over().isLive === false && /POZASTAVENO/.test(lastUI('uiSay').text); await act('map', 'live', 'tap', ''); await wait(100);
+  check('map: loading while moving can be switched off', off && over().isLive === true, JSON.stringify([off, over().isLive, lastUI("uiSay")]));
   check('web tab bar is gone', await page.locator('#tabbar').isHidden() && lastUI('uiReady').tabs.length === 4);
   await page.click('[data-view="list"]'); await page.waitForTimeout(300);
   check('list opens natively', lastUI('uiPresent').name_ === 'live' && rows(sent('live')).some((r) => r.id === 'GC9HJ2J' && r.badge.text === '☺') && await page.locator('#live-list').isHidden());
@@ -286,7 +318,7 @@ function native({ name, args }) {
     && settings.some((r) => r.id === 'btn-osm-dl') && settings.every((r) => r.title), JSON.stringify(settings).slice(0, 900));
   await act('tab-settings', 'radar-radius', 'change', '500'); await act('tab-settings', 'btn-clear-tiles', 'tap', ''); await page.waitForTimeout(100);
   check('settings: change and message', await page.evaluate(() => state.radar.radius === 500) && lastUI('uiSay') && lastUI('uiSay').text.length > 3);
-  if (process.env.SCREENS_OUT) fs.writeFileSync(process.env.SCREENS_OUT, JSON.stringify(n.ui.filter((u) => u.name === 'uiScreen').map((u) => u.json)));
+  if (process.env.SCREENS_OUT) fs.writeFileSync(process.env.SCREENS_OUT, JSON.stringify({ screens: n.ui.filter((u) => u.name === 'uiScreen').map((u) => u.json), map: n.mapScreens }));
   }
   check('no JS errors', !errors.length, errors.join(' | '));
   await browser.close(); server.close(); process.exit(failed ? 1 : 0);

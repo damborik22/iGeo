@@ -33,7 +33,7 @@ enum SelfTest {
     }
 
     /// Downloads the made-up map from ios/tests/map_fixture.py with the real
-    /// button (unless an earlier run stored it) and looks for its water colour.
+    /// button (unless an earlier run stored it), looks for its water and taps a pin.
     private static let offlineMap = """
         const out = { before: !!offmapMeta() };
         const wait = async (ok) => { for (let i = 0; i < 80 && !ok(); i++) await new Promise((r) => setTimeout(r, 500)); return ok(); };
@@ -46,12 +46,15 @@ enum SelfTest {
           out.range = `${r.status} ${r.headers.get('Content-Range')} ${await r.text()}`;
           document.querySelector('[data-tab="tab-map"]').click();
           $('mapset').value = 'osm'; $('mapset').onchange({ target: $('mapset') });
-          const water = () => [...document.querySelectorAll('#map canvas')].some((c) => {
-            const [red, green, blue] = c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data;
-            return red === 128 && green === 222 && blue === 234;
-          });
-          out.drawn = await wait(water);
-          out.credit = /OpenStreetMap/.test(document.querySelector('.leaflet-control-attribution').innerText);
+          const probe = (args = {}) => window.webkit.messageHandlers.native.postMessage({ name: 'mapProbe', args });
+          const until = async (ok) => { let now; for (let i = 0; i < 80; i++) { now = await probe(); if (ok(now)) return true; await new Promise((r) => setTimeout(r, 500)); } out.probe = now; return false; };
+          out.drawn = await until((now) => now.water > 0);
+          out.credit = /OpenStreetMap/.test((await probe()).credits);
+          const center = state.map.getCenter();
+          ingestCaches([{ wp: 'GCPIN', name: 'Pin test', type: 'mystery', status: 'enabled', found: false, lat: center.lat, lon: center.lng, difficulty: 2, terrain: 1.5, size: 'small' }], false);
+          out.pin = await until((now) => now.pins > 0);
+          await probe({ tap: true });
+          out.card = await until((now) => now.card === 'GCPIN');
         } catch (e) { out.error = String(e); }
         return JSON.stringify(out);
         """

@@ -14,12 +14,25 @@ geocaching.com's own page inside the app.
 | `tests/` | `parity.py` compares `gc.js` with the Python server on recorded pages; `app.js` drives the assembled app; `trouble.js` checks what happens with no signal, lost answers and an expired sign-in (`fake-logs.js` stands in for the Swift log queue); `unit/` tests the log queue, the map download and range reads; `map_fixture.py` makes a tiny made-up map for them |
 
 ## Tabs, lists, settings and filters
-`Screens.swift` draws them natively over the web view, which keeps the map; also the
+`Screens.swift` draws them natively over the map; also the
 cache page and the log form. `app.js` still fills its own cache page, hidden, and the
 native one reads and operates that, so drafts, sending and errors have one set of rules.
 Descriptions are shown by `HTMLView.swift`, a web view of their own without scripts. What they show comes from `web/ui.js` as plain rows (`ScreenModel.swift`); taps go
 back there, so the rules stay in one place. The HTML tabs in `web/static` are for the PC
 version and stay hidden here.
+
+## Map
+`MapController.swift` runs MapLibre, `MapOverlay.swift` draws the search, buttons and the
+card of a tapped cache, `PinPicture.swift` the pins. `web/map.js` gives `app.js` the few
+functions of a Leaflet map it uses and turns caches into pins, so loading, filters and radar
+stay in one place. The web view runs unseen below the map.
+
+`MapStyle.swift` puts pins over the base: the offline map straight from its file, or tiles,
+which `TileStore` keeps. The look of the offline map (`App/map/`: style, fonts, icons) is made
+by `map-style.js`; `tests/map-render.js` draws it on Linux with the engine the app uses.
+
+Fonts: Noto Sans (SIL Open Font License, `App/map/fonts/OFL.txt`). Style and icons: Protomaps
+basemaps (BSD-3-Clause / CC0). MapLibre Native: BSD-2-Clause.
 
 ## Logs
 `LogQueue.swift` keeps waiting logs and drafts in one file (`logs.json`, with a spare
