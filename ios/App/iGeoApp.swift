@@ -1,7 +1,13 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct IGeoApp: App {
+    init() {
+        // Must be set before launch ends, or a tap that starts the app is lost.
+        UNUserNotificationCenter.current().delegate = Radar.shared
+    }
+
     var body: some Scene {
         WindowGroup {
             WebScreen()

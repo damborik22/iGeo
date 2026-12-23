@@ -69,24 +69,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     #if DEBUG
-    /// CI runs the app in a simulator with SELFTEST=1 and reads this line.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard ProcessInfo.processInfo.environment["SELFTEST"] == "1" else { return }
-        Task {
-            try? await Task.sleep(for: .seconds(6))
-            let js = """
-            const out = { lang: navigator.language, map: !!state.map, tabs: document.querySelectorAll('#tabbar button').length };
-            await DB.saveCache({ wp: 'GCTEST', name: 'x' }); out.db = !!(await DB.getCache('GCTEST')); await DB.deleteCache('GCTEST');
-            try { out.tile = (await fetch('https://tile.openstreetmap.org/5/17/10.png')).status; } catch (e) { out.tile = String(e); }
-            try { out.status = await GCNative.api('/api/status'); } catch (e) { out.status = `${e.code}: ${e.message}`; }
-            try { eval('1'); out.csp = 'OFF'; } catch { out.csp = 'on'; }
-            await navigator.clipboard.writeText('50.1, 14.4'); out.copy = true;
-            return JSON.stringify(out);
-            """
-            let result = try? await webView.callAsyncJavaScript(js, contentWorld: .page)
-            print("SELFTEST \(result as? String ?? "no result")")
-            fflush(stdout)
-        }
+        if SelfTest.isOn { Task { await SelfTest.run(webView) } }
     }
     #endif
 }

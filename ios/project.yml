@@ -34,4 +34,6 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
-        NSLocationWhenInUseUsageDescription: Shows your position on the map and the direction and distance to a cache.
+        UIBackgroundModes: [location]   # radar with the phone locked
+        # translated in App/*.lproj/InfoPlist.strings
+        NSLocationWhenInUseUsageDescription: Shows your position on the map and the direction and distance to a cache. While radar is on, it also alerts you near a cache with the phone locked.

@@ -35,7 +35,7 @@ and [Tailscale](https://tailscale.com) connects the phone to it from anywhere.
 - **Offline**: save single caches or everything in view (with map tiles),
   refresh saved caches, GPX export, map memory across restarts.
 - **Radar**: chime and banner when an unfound cache is near (while the app is
-  open).
+  open; the iPhone app also alerts with the phone locked).
 - **Search**: GC codes, place names (Mapy.com geocoding) and coordinates.
 
 ## Getting started
