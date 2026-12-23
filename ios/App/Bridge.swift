@@ -69,6 +69,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
             if !wantsLocation { stopLocation() }
         case "radarAlerted": radar.markAlerted(args["wp"] as? String ?? "", at: args["time"] as? Double ?? 0)
         case "radarAskNotifications": return await Radar.askForNotifications()
+        case "radarChime": return try Chime.shared.play()
         case "radarState":
             defer { radar.delivered() }
             return radar.state

@@ -23,6 +23,7 @@ final class Radar: NSObject, UNUserNotificationCenterDelegate {
     /// Turns radar on, or replaces the caches it watches.
     func watch(_ args: [String: Any]) {
         isOn = true
+        try? Chime.shared.prepare()
         radius = args["radius"] as? Double ?? radius
         title = args["title"] as? String ?? title
         targets = (args["caches"] as? [[String: Any]] ?? []).compactMap {
@@ -62,8 +63,20 @@ final class Radar: NSObject, UNUserNotificationCenterDelegate {
         alerted[nearest.target.wp] = now
         // Many caches at once (1 km in a city): one sound per 30 s, the rest arrive silently.
         let audible = now - lastSound > 30_000
-        if audible { lastSound = now }
+        if audible {
+            lastSound = now
+            chime()
+        }
         post(nearest.target, nearest.distance, audible: audible)
+    }
+
+    /// The notification itself is silent in silent mode, so the app sounds too,
+    /// longer than on screen: the phone is likely in a pocket.
+    private func chime() {
+        let result = Result { try Chime.shared.play(times: 3) }
+        #if DEBUG
+        SelfTest.chimed(result)
+        #endif
     }
 
     private func post(_ target: Target, _ distance: Double, audible: Bool) {

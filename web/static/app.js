@@ -1407,6 +1407,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function initAudio() {
+  if (window.GCNative) return;     // the iPhone app plays the sound itself
   const r = state.radar;
   if (!r.audioCtx) {
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -1416,6 +1417,7 @@ function initAudio() {
 }
 
 function radarBeep() {
+  if (window.GCNative) { window.GCNative.radar.chime().catch(() => {}); return; }
   const ctx = state.radar.audioCtx;
   if (!ctx) return;
   const t0 = ctx.currentTime;
