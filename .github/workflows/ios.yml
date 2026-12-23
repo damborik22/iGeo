@@ -21,7 +21,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60     # every slow step below has its own, shorter limit: a job stopped here loses its log
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
@@ -32,6 +32,7 @@ jobs:
           xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build -quiet
       - name: Run in simulator
+        timeout-minutes: 25
         working-directory: ios
         run: |
           ID=$(xcrun simctl list devices available -j | python3 -c "
@@ -52,7 +53,7 @@ jobs:
           grep SELFTEST app.log || { tail -40 app.log; exit 1; }
           grep -q '"map":true' app.log && grep -q '"native":true' app.log && grep -q '"db":true' app.log && grep -q '"csp":"on"' app.log
           # the offline map: downloaded with the button, read by ranges, drawn
-          offline() { grep OFFLINEMAP "$1"; for want in '"stored":true' '"range":"206 bytes 0-6/[0-9]* PMTiles"' '"drawn":true' '"credit":true' '"pin":true' '"card":true' '"group":true' "$2"; do
+          offline() { grep OFFLINEMAP "$1"; echo "::notice::$(grep OFFLINEMAP "$1" | cut -c1-3500)"; for want in '"stored":true' '"range":"206 bytes 0-6/[0-9]* PMTiles"' '"drawn":true' '"credit":true' '"pin":true' '"card":true' '"group":true' "$2"; do
             grep OFFLINEMAP "$1" | grep -q "$want" || { echo "missing: $want"; return 1; }; done; }
           # a wrong map fails the check only at the end: a Mac is hard to get, so see the rest too
           MAP=ok; offline app.log '"before":false' || MAP=wrong
@@ -81,6 +82,7 @@ jobs:
           [ $MAP = ok ]
       - name: Unit tests
         if: success() || (failure() && env.ID)
+        timeout-minutes: 12
         working-directory: ios
         run: |
           # After the long run above the test runner did not get a connection; a fresh start helps.
