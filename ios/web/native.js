@@ -90,6 +90,61 @@
     state: () => call('radarState'),
   };
 
+  /* ---- logs: kept and sent by LogQueue.swift, also with the app in the background ---- */
+
+  const KEPT = ['myLogs', 'localFinds', 'unsentTexts'];
+  const stored = (name) => { try { return JSON.parse(localStorage.getItem(name)) || {}; } catch { return {}; } };
+  const logEntry = ({ wp, type, text, date, draft }) => ({ id: 0, wp, type, text: text || '', date: date || '', draft: !!draft });
+  const failure = ({ code, status, message, retryAfter }) => Object.assign(new Error(message), { code, status, retryAfter });
+  const reason = (e) => (e.errorCode ? friendlyError({ code: e.errorCode, status: 422, message: e.errorText }) : e.errorText);
+
+  const logs = {
+    keep: (name, value) => call('logsKeep', { name, value }).catch(() => {}),
+
+    // Before anything is drawn: fetch what the app keeps, and hand over once what older versions kept here.
+    async open() {
+      const { imported, kept } = await call('logsOpen');
+      for (const name of KEPT) {
+        if (kept[name] != null) localStorage.setItem(name, kept[name]);
+        else if (localStorage.getItem(name)) await logs.keep(name, localStorage.getItem(name));
+      }
+      if (kept.userAgent !== navigator.userAgent) await logs.keep('userAgent', navigator.userAgent);
+      if (imported) return;
+      const old = (await webQueue.pendingLogs()) || [];
+      await call('logsTakeOver', {
+        entries: old.map((e) => ({ ...logEntry(e), id: e.id, ...(e.error && { errorText: e.error }) })),
+        posted: stored('postedLogs'), unsure: stored('unsureLogs'),
+      });
+      for (const e of old) await webQueue.deletePending(e.id);
+      ['postedLogs', 'unsureLogs'].forEach((name) => localStorage.removeItem(name));
+    },
+
+    async post(entry) {
+      const { error, ref, repeated } = await call('logsPost', { entry: logEntry(entry) });
+      if (error) throw failure(error);
+      gc.forget(entry.wp);
+      return { ok: true, wp: entry.wp, type: entry.type, date: entry.date, log: ref || null, deduped: repeated };
+    },
+
+    // Sends what waits, then shows what became of it, here or earlier in the background.
+    async flush() {
+      const { error, news } = await call('logsFlush');
+      for (const { entry, outcome, ref } of news) {
+        gc.forget(entry.wp);
+        if (outcome === 'refused') showBanner(`${entry.wp}: ${reason(entry)} ${T('kept_as_draft')}`, 8000);
+        else if (FOUND_TYPES.has(entry.type)) await markFoundLocally(entry.wp);
+        if (outcome === 'sent') rememberMyLog(entry, { log: ref });
+      }
+      if (news.length) { await call('logsNewsShown', { count: news.length }); refreshLogsTab(); }
+      if (error.code === 'login_failed') showBanner(T('queued_signin'), 6000);
+    },
+  };
+
+  const webQueue = { pendingLogs: DB.pendingLogs, deletePending: DB.deletePending };
+  DB.queueLog = (entry) => call('logsAdd', { entry: logEntry(entry) });
+  DB.pendingLogs = async () => (await call('logsPending')).map((e) => ({ ...e, error: reason(e) }));
+  DB.deletePending = (id) => call('logsDelete', { id });
+
   /* ---- clipboard and sharing ---- */
 
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text) => call('copy', { text }) } });
@@ -282,7 +337,8 @@
   }());
 
   async function api(path, opts) {
-    if (path === '/api/config') await offlineMap.sync().catch(() => {});
+    if (path === '/api/config') await Promise.all([offlineMap.sync(), logs.open()].map((p) => p.catch(() => {})));
+    if (path === '/api/log') return logs.post(JSON.parse(opts.body));
     return gc.api(path, opts);
   }
 
@@ -291,6 +347,7 @@
     offlineMap,
     strings,
     radar,
+    logs,
     renderSettings,
     clearTiles: () => call('clearTiles'),
     // called by Swift

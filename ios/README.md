@@ -11,7 +11,17 @@ geocaching.com's own page inside the app.
 | `web/gc.js` | geocaching.com client (port of `web/server`) |
 | `web/native.js` | connects the shared UI (`web/static`) to the Swift side |
 | `build-web.sh` | assembles `App/www` |
-| `tests/` | `parity.py` compares `gc.js` with the Python server on recorded pages; `app.js` drives the assembled app; `trouble.js` checks what happens with no signal, lost answers and an expired sign-in; `unit/` tests the map download and range reads; `map_fixture.py` makes a tiny made-up map for them |
+| `tests/` | `parity.py` compares `gc.js` with the Python server on recorded pages; `app.js` drives the assembled app; `trouble.js` checks what happens with no signal, lost answers and an expired sign-in (`fake-logs.js` stands in for the Swift log queue); `unit/` tests the log queue, the map download and range reads; `map_fixture.py` makes a tiny made-up map for them |
+
+## Logs
+`LogQueue.swift` keeps waiting logs and drafts in one file (`logs.json`, with a spare
+copy) and is the only place that sends new logs, through `LogClient.swift`. If an answer
+gets lost, it looks in your own logbook before it sends again. `LogSender.swift` sends
+what waits when you leave the app, and asks iOS for another try later; iOS decides when.
+The list of sent logs, finds and half-typed texts are used from the web view's storage and
+copied to files (`KeptValues`). Changing a log already sent still happens in `gc.js`.
+
+Both Swift files are plain Foundation, so their tests also run with Swift on Linux.
 
 ## Offline map of Czechia
 

@@ -35,8 +35,10 @@ const detail = pick('detail', 'cache_hint_lazy_loading').replace(/(id="ctl00_Con
 
 const n = { mode: 'ok', calls: [], posts: [], radar: [], radarState: { on: false, alerted: {} }, notify: true, offline: { state: 'idle' } };
 const reply = (status, body, url, headers = {}) => ({ status, body: typeof body === 'string' ? body : JSON.stringify(body), url, headers });
+const logs = require('./fake-logs')(async (args) => native({ name: 'http', args }));
 function native({ name, args }) {
   n.calls.push(name);
+  if (logs.has(name)) return logs.answer(name, args);
   if (name.startsWith('radar')) n.radar.push({ name, ...args });
   if (name === 'radarState') return n.radarState;
   if (name === 'radarAskNotifications') return n.notify;
@@ -70,7 +72,7 @@ function native({ name, args }) {
   await new Promise((r) => server.listen(8790, r));
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, locale: 'cs-CZ', colorScheme: 'dark' });
-  await ctx.exposeFunction('__native', (m) => { try { return { ok: native(m) }; } catch (e) { return { err: e.message }; } });
+  await ctx.exposeFunction('__native', async (m) => { try { return { ok: await native(m) }; } catch (e) { return { err: e.message }; } });
   const { latitude: lat, longitude: lon } = at.postedCoordinates;
   await ctx.addInitScript(({ la, lo }) => {
     window.webkit = { messageHandlers: { native: { postMessage: async (m) => { const r = await window.__native(m); if (r.err) throw new Error(r.err); return r.ok; } } } };

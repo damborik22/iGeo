@@ -83,7 +83,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         case "appInfo":
             let info = Bundle.main.infoDictionary ?? [:]
             return ["version": info["CFBundleShortVersionString"] as? String ?? "?", "build": info["CFBundleVersion"] as? String ?? "?"]
-        default: throw BridgeError.unknown(name)
+        default:
+            guard let answer = try await LogQueue.shared.answer(name, args) else { throw BridgeError.unknown(name) }
+            return answer
         }
         return true
     }
@@ -137,6 +139,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         inBackground = true
         location.stopUpdatingHeading()
         location.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        LogSender.enterBackground()
     }
 
     @objc private func willEnterForeground() {

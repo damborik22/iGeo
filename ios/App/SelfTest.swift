@@ -13,6 +13,9 @@ enum SelfTest {
         await report("SELFTEST", webView, """
         const out = { lang: navigator.language, map: !!state.map, tabs: document.querySelectorAll('#tabbar button').length };
         await DB.saveCache({ wp: 'GCTEST', name: 'x' }); out.db = !!(await DB.getCache('GCTEST')); await DB.deleteCache('GCTEST');
+        await DB.queueLog({ wp: 'GCTEST', type: 'note', text: 'x', date: '2026-01-02', draft: true });
+        const logs = await DB.pendingLogs(); out.db = out.db && logs.length === 1 && logs[0].draft === true;
+        await DB.deletePending(logs[0].id); out.db = out.db && !(await DB.pendingLogs()).length;
         try { out.tile = (await fetch('https://tile.openstreetmap.org/5/17/10.png')).status; } catch (e) { out.tile = String(e); }
         try { out.status = await GCNative.api('/api/status'); } catch (e) { out.status = `${e.code}: ${e.message}`; }
         try { eval('1'); out.csp = 'OFF'; } catch { out.csp = 'on'; }

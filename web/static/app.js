@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.14';
+const APP_VERSION = '0.1.15';
 
 /* ---------------- i18n ---------------- */
 
@@ -939,7 +939,13 @@ const FOUND_TYPES = new Set(['found_it', 'attended', 'webcam_photo_taken']);
 function myLogs() {
   try { return JSON.parse(localStorage.getItem('myLogs')) || []; } catch { return []; }
 }
-function saveMyLogs(list) { localStorage.setItem('myLogs', JSON.stringify(list.slice(0, 300))); }
+function saveMyLogs(list) { keepValue('myLogs', JSON.stringify(list.slice(0, 300))); }
+
+// The iPhone app also keeps these in its own files: iOS may clear a web view's storage.
+function keepValue(name, value) {
+  localStorage.setItem(name, value);
+  if (window.GCNative) window.GCNative.logs.keep(name, value);
+}
 
 function rememberMyLog(entry, res) {
   const ref = res && res.log;
@@ -961,7 +967,7 @@ function localFinds() {
 async function markFoundLocally(wp) {
   const lf = localFinds();
   lf.add(wp);
-  localStorage.setItem('localFinds', JSON.stringify([...lf].slice(-2000)));
+  keepValue('localFinds', JSON.stringify([...lf].slice(-2000)));
   const c = state.cacheData.get(wp);
   if (c && !c.found) {
     c.found = true;
@@ -1904,7 +1910,7 @@ function keepUnsent(key, form) {
   const all = unsentTexts();
   delete all[key];
   if (form && form.text.trim()) all[key] = form;
-  localStorage.setItem('unsentTexts', JSON.stringify(all));
+  keepValue('unsentTexts', JSON.stringify(all));
 }
 const unsentLogKey = (wp, draftId) => (draftId == null ? wp : `${wp}#${draftId}`);
 
@@ -2264,6 +2270,7 @@ async function flushPending() {
   if (state.flushing) return;
   state.flushing = true;
   try {
+    if (window.GCNative) { await window.GCNative.logs.flush(); return; }     // sent by the app itself (LogQueue.swift)
     const pending = await DB.pendingLogs();
     const seen = new Set();
     for (const entry of pending || []) {

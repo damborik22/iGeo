@@ -14,6 +14,7 @@ struct IGeoApp: App {
                 .ignoresSafeArea()
                 .background(Color.black.ignoresSafeArea())
         }
+        .backgroundTask(.appRefresh(LogSender.task)) { await LogSender.run() }
     }
 }
 

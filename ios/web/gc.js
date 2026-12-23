@@ -349,7 +349,8 @@
       }
     }
 
-    async function sendLog(procedure, reference, wp, entry, beforeSend = () => {}) {
+    // Changes a sent log. New logs are posted by LogClient.swift.
+    async function updateLog(reference, wp, entry) {
       if (!POSTABLE[entry.type]) throw fail(400, 'bad_log_type', `Unsupported log type ${entry.type}`);
       if (!entry.text || !entry.text.trim()) throw fail(400, 'empty_text', 'Log text must not be empty');
       if (!/^\d{4}-\d\d-\d\d$/.test(entry.date || '')) throw fail(400, 'bad_date', 'date must be YYYY-MM-DD');
@@ -358,8 +359,7 @@
         headers: { Accept: 'application/json', Referer: referer },
       }), 'log_failed', 'csrf'), 'log_failed').csrfToken;
       if (!csrf) throw fail(502, 'log_failed', 'no CSRF token');
-      beforeSend();
-      const res = await request(`/api/live/v1/trpc/${procedure}`, {
+      const res = await request('/api/live/v1/trpc/web.logs.updateGeocacheLog', {
         query: { batch: 1 }, method: 'POST',
         headers: { 'CSRF-Token': csrf, 'Content-Type': 'application/json', Accept: 'application/json', Origin: BASE, Referer: referer },
         body: JSON.stringify({ 0: { referenceCode: reference, body: {
@@ -376,45 +376,6 @@
       if (/duplicate/i.test(reason) && /found\s*it/i.test(reason)) throw fail(409, 'already_found', reason);
       if (code >= 400 && code < 500 && reason) throw fail(422, 'log_rejected', reason.split(';').pop().trim().slice(0, 200));
       throw fail(502, 'log_failed', `unexpected answer (HTTP ${res.status}): ${String(res.body).slice(0, 200)}`);
-    }
-
-    // Identical logs are never sent twice, even if the queue retries them.
-    // postedLogs: accepted by geocaching.com. unsureLogs: sent, but no clear answer came back.
-    const logKeys = (name) => { try { return JSON.parse(storage.getItem(name)) || {}; } catch { return {}; } };
-    function markLog(name, key, on) {
-      const { [key]: _, ...rest } = logKeys(name);
-      const keep = Object.entries(on ? { ...rest, [key]: Date.now() } : rest).filter(([, t]) => Date.now() - t < 30 * 86400000);
-      storage.setItem(name, JSON.stringify(Object.fromEntries(keep.slice(-500))));
-    }
-    // Compare letters and digits only: geocaching.com turns Markdown into HTML,
-    // which drops link targets and list numbers.
-    const bare = (text) => String(text || '').replace(/\]\([^)]*\)/g, '').replace(/^\s*\d+[.)]\s+/gm, '').replace(/[^\p{L}\p{N}]/gu, '');
-    async function findOwnLog(wp, entry) {
-      const [y, m, d] = entry.date.split('-');
-      const dates = [entry.date, `${y}-${d}-${m}`];       // the site may show day and month either way round
-      const own = (await logbook(wp, 25, true)).map((l) => ({ ...parseLog(l), id: l.LogID }));
-      return own.find((l) => l.type === entry.type && dates.includes(l.date) && bare(l.text) === bare(entry.text));
-    }
-    async function postLog(entry) {
-      const wp = entry.wp.toUpperCase();
-      const key = [wp, entry.type, (entry.text || '').trim(), entry.date].join('|');
-      if (logKeys('postedLogs')[key]) return { ok: true, wp, type: entry.type, deduped: true };
-      let ref = null;
-      const earlier = logKeys('unsureLogs')[key] ? await findOwnLog(wp, entry) : null;
-      if (earlier) {
-        ref = earlier.id != null ? logCodeFromId(earlier.id) : null;
-      } else {
-        try {
-          ref = await sendLog('web.logs.createGeocacheLog', wp, wp, entry, () => markLog('unsureLogs', key, true));
-        } catch (e) {
-          if (['already_found', 'log_rejected', 'rate_limited', 'login_failed'].includes(e.code)) markLog('unsureLogs', key, false);
-          throw e;
-        }
-      }
-      markLog('postedLogs', key, true);
-      markLog('unsureLogs', key, false);
-      details.delete(wp);
-      return { ok: true, wp, type: entry.type, date: entry.date, log: ref };
     }
 
     async function api(path, opts = {}) {
@@ -443,11 +404,10 @@
           return { wp, logs: (await logbook(wp, 25, true))
             .map((l) => ({ ...parseLog(l), wp, ref: l.LogID != null ? logCodeFromId(l.LogID) : null })) };
         }
-        if (url.pathname === '/api/log') return postLog(body);
         if (url.pathname === '/api/log/edit') {
           if (!/^GL/i.test(body.ref || '')) throw fail(400, 'bad_ref', 'expected a GL log code');
           const w = body.wp.toUpperCase();
-          const ref = await sendLog('web.logs.updateGeocacheLog', body.ref.toUpperCase(), w, body);
+          const ref = await updateLog(body.ref.toUpperCase(), w, body);
           details.delete(w);
           return { ok: true, ref, wp: w, type: body.type, date: body.date };
         }
@@ -455,7 +415,7 @@
       });
     }
 
-    return { api, reset() { details.clear(); tokens.clear(); user = null; finds = null; } };
+    return { api, forget(wp) { details.delete(wp.toUpperCase()); }, reset() { details.clear(); tokens.clear(); user = null; finds = null; } };
   }
 
   root.GC = { create, parseCachePage, parseSearchRecord, parseLog, parseDate, parseCoords, logCodeFromId, rot13 };
