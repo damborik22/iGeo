@@ -1,4 +1,5 @@
 import CoreLocation
+import SwiftUI
 import UIKit
 import WebKit
 
@@ -71,6 +72,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         case "radarState":
             defer { radar.delivered() }
             return radar.state
+        case "compass": return try await compass(args)
         case "keepAwake": UIApplication.shared.isIdleTimerDisabled = args["on"] as? Bool ?? false
         case "copy": UIPasteboard.general.string = args["text"] as? String
         case "share": try share(name: args["name"] as? String ?? "caches.gpx", text: args["text"] as? String ?? "")
@@ -199,6 +201,29 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
             : "Location is off. Allow it in iPhone Settings › iGeo."
     }
 
+    // MARK: Compass
+
+    /// Shows the compass and answers when it is closed.
+    private func compass(_ args: [String: Any]) async throws -> [String: Any] {
+        guard let presenter, presenter.presentedViewController == nil, let name = args["name"] as? String,
+              let lat = args["lat"] as? Double, let lon = args["lon"] as? Double else { throw BridgeError.unavailable }
+        let model = CompassModel(target: .init(wp: args["wp"] as? String, name: name, point: .init(lat: lat, lon: lon)))
+        let wasAwake = UIApplication.shared.isIdleTimerDisabled        // radar keeps the screen on, too
+        return await withCheckedContinuation { continuation in
+            var isOpen = true
+            let screen = CompassScreen(model: model, texts: args["texts"] as? [String: String] ?? [:], isAwake: wasAwake) { result, draft in
+                guard isOpen else { return }        // a second tap while it closes
+                isOpen = false
+                UIApplication.shared.isIdleTimerDisabled = wasAwake
+                presenter.dismiss(animated: true)
+                continuation.resume(returning: ["result": result, "draft": draft])
+            }
+            let host = UIHostingController(rootView: screen)
+            host.modalPresentationStyle = .fullScreen
+            presenter.present(host, animated: true)
+        }
+    }
+
     // MARK: Sharing
 
     private func share(name: String, text: String) throws {
@@ -209,10 +234,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
 }
 
 enum BridgeError: LocalizedError {
-    case host, unknown(String)
+    case host, unavailable, unknown(String)
     var errorDescription: String? {
         switch self {
         case .host: "address not allowed"
+        case .unavailable: "not possible now"
         case .unknown(let name): "unknown call \(name)"
         }
     }

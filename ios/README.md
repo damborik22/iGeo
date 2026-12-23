@@ -23,6 +23,11 @@ copied to files (`KeptValues`). Changing a log already sent still happens in `gc
 
 Both Swift files are plain Foundation, so their tests also run with Swift on Linux.
 
+## Compass
+`CompassScreen.swift` draws it, `CompassModel.swift` reads position and heading while it is
+open, `Geo.swift` has the sums. The web side (`openCompass`) opens it and brings the texts.
+The HTML compass in `web/static` is only for the PC version.
+
 ## Offline map of Czechia
 
 Settings › *Offline map of Czechia* downloads one ~470 MB file (OpenStreetMap

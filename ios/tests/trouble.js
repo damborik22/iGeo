@@ -27,6 +27,10 @@ async function open(browser, before) {
   const logs = require('./fake-logs')((args) => native({ name: 'http', args }));
   async function native({ name, args }) {
     if (logs.has(name)) return logs.answer(name, args);
+    if (name === 'compass') {        // "Found it!" and back
+      logs.answer('logsAdd', { entry: { id: 0, wp: args.wp, type: 'found_it', text: 'Found.', date: '2026-07-11', draft: true } });
+      return { result: 'close', draft: true };
+    }
     if (name === 'radarState') return { on: false, alerted: {} };
     if (name === 'isSignedIn') return n.signedIn;
     if (name === 'offlineStatus') return { state: 'idle' };
@@ -213,8 +217,8 @@ const tests = {
     const t = await open(b, (p) => p.clock.setFixedTime(new Date('2026-07-10T22:30:00Z')));      // 00:30 on 11 July in Prague
     await t.show('GC100001'); await t.p.click('#d-log-btn');
     check('just after midnight: the local date', await t.p.inputValue('#log-date') === '2026-07-11', await t.p.inputValue('#log-date'));
-    await t.p.click('#d-compass'); await t.p.click('#compass-quicklog'); await t.wait(200); const [draft] = await t.pending();
-    check('"Found it" works on a compass opened from a cache', draft && draft.wp === 'GC100001' && draft.date === '2026-07-11', draft);
+    await t.p.click('#d-compass'); await t.wait(300); const [draft] = await t.pending();
+    check('"Found it" on the compass: the draft is listed', draft && await t.p.locator('#logs-pending .pl-draft').count() === 1, draft);
     await t.close();
   },
 };

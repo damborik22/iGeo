@@ -2405,6 +2405,7 @@ function compassToMap() {
 
 function openCompass(target) {
   setNavTarget(target);
+  if (window.GCNative) { window.GCNative.compass(target); return; }      // the app's own screen
   state.compassTarget = target;
   $('compass-name').textContent = target.name;
   $('compass-coords').textContent = `${gcCoords(target.lat, target.lon)}  ⧉`;

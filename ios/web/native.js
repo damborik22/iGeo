@@ -149,6 +149,19 @@
   DB.pendingLogs = async () => (await call('logsPending')).map((e) => ({ ...e, error: reason(e) }));
   DB.deletePending = (id) => call('logsDelete', { id });
 
+  /* ---- compass (CompassScreen.swift) ---- */
+
+  const COMPASS_TEXTS = ['map', 'lock', 'close', 'hold_unlock', 'coords_copied', 'coords_copied_mapy', 'bearing', 'gps_waiting', 'gps_stale',
+    'compass_calibrate', 'no_heading', 'location_denied', 'quicklog_btn', 'quicklog_saved', 'log_not_saved', 'mapy_nav', 'mapy_show',
+    'dir_n', 'dir_e', 'dir_s', 'dir_w'];
+  async function compass({ wp, name, lat, lon }) {
+    startGeolocation();         // the map shows the way as well
+    const texts = Object.fromEntries(COMPASS_TEXTS.map((k) => [k, T(k)]));
+    const { result, draft } = await call('compass', { ...(wp && { wp }), name, lat, lon, texts });
+    if (draft) { refreshPendingInfo(); refreshLogsTab(); }
+    if (result === 'map') compassToMap();
+  }
+
   /* ---- clipboard and sharing ---- */
 
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text) => call('copy', { text }) } });
@@ -186,6 +199,9 @@
       sign_in: 'Sign in to geocaching.com', sign_out: 'Sign out',
       mapy_key: 'Mapy.com API key', mapy_save: 'Save key', mapy_get: 'Free key: developer.mapy.com',
       radar_on: 'Radar on – alerts within {0} m, even with the phone locked.',
+      gps_stale: 'No fresh GPS position for {0}', compass_calibrate: 'Compass is inaccurate – move the iPhone in a figure of eight.',
+      no_heading: 'No compass, arrow relative to north', location_denied: 'Location is off. Allow it in iPhone Settings › iGeo.',
+      map: 'Map', dir_n: 'N', dir_e: 'E', dir_s: 'S', dir_w: 'W',
       radar_near: 'Geocache nearby',
       radar_no_notify: 'Radar works only with the app open. For alerts with the phone locked, allow notifications in iPhone Settings › iGeo.',
     },
@@ -216,6 +232,9 @@
       sign_in: 'Přihlásit ke geocaching.com', sign_out: 'Odhlásit',
       mapy_key: 'API klíč Mapy.com', mapy_save: 'Uložit klíč', mapy_get: 'Klíč zdarma: developer.mapy.com',
       radar_on: 'Radar zapnut – upozorní do {0} m, i při zamčeném telefonu.',
+      gps_stale: 'Poloha je stará {0}, GPS teď nemá signál', compass_calibrate: 'Kompas je nepřesný – zakruž iPhonem do osmičky.',
+      no_heading: 'Bez kompasu, šipka vůči severu', location_denied: 'Poloha je vypnutá. Povol ji v Nastavení iPhonu › iGeo.',
+      map: 'Mapa', dir_n: 'S', dir_e: 'V', dir_s: 'J', dir_w: 'Z',
       radar_near: 'Keš poblízku',
       radar_no_notify: 'Radar funguje jen s otevřenou aplikací. Pro upozornění při zamčeném telefonu povol oznámení v Nastavení iPhonu › iGeo.',
     },
@@ -352,6 +371,7 @@
     strings,
     radar,
     logs,
+    compass: (target) => compass(target).catch(() => {}),
     renderSettings,
     clearTiles: () => call('clearTiles'),
     // called by Swift

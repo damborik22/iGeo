@@ -41,6 +41,7 @@ function native({ name, args }) {
   if (logs.has(name)) return logs.answer(name, args);
   if (name.startsWith('radar')) n.radar.push({ name, ...args });
   if (name === 'radarState') return n.radarState;
+  if (name === 'compass') { n.compass = args; return { result: 'map', draft: false }; }
   if (name === 'radarAskNotifications') return n.notify;
   if (name === 'isSignedIn') return n.mode !== 'signedout';
   if (name === 'signIn') { n.mode = 'ok'; return true; }
@@ -113,10 +114,9 @@ function native({ name, args }) {
   // GPS + compass pushed from Swift
   await page.evaluate(([la, lo]) => { openCompass({ wp: 'GC9HJ2J', name: 'Test', lat: la, lon: lo }); GCNative.onLocation({ lat: la - 0.009, lon: lo, acc: 5, alt: 0, t: Date.now() }); GCNative.onHeading(90); }, [lat, lon]);
   await page.waitForTimeout(300);
-  check('compass', /1\.0 km/.test(await page.locator('#compass-distance').innerText()) && /rotate\(-(90|89\.\d+)deg\)/.test(await page.locator('#compass-dial').getAttribute('style')), await page.locator('#compass-distance').innerText());
-  await page.click('#compass-lock'); await page.waitForTimeout(200);
-  check('lock keeps the screen on', n.calls.includes('keepAwake'));
-  await page.evaluate(() => { unlockCompass(); closeCompass(); });
+  check('compass opens in the app, with Czech texts', n.compass.wp === 'GC9HJ2J' && n.compass.lat === lat && n.compass.texts.dir_w === 'Z' && n.compass.texts.bearing.includes('{0}')
+    && Object.values(n.compass.texts).every((v) => v) && Object.entries(n.compass.texts).every(([k, v]) => k !== v), JSON.stringify(n.compass));
+  check('its map button shows the way on the map', await page.locator('#tab-map').isVisible() && /1\.0 km/.test(await page.locator('#nav-chip-dist').innerText()) && await page.locator('#compass').isHidden());
   await page.click('[data-tab="tab-settings"]'); await page.waitForTimeout(700);
   check('settings: signed in', /tester/.test(await page.locator('#status-card').innerText()) && /321/.test(await page.locator('#status-card').innerText()));
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-settings.png') });
