@@ -1512,6 +1512,8 @@ async function openDetail(wp, isRetry) {
     detail = await api(`/api/cache/${wp}`);
   } catch (e) {
     if (quick) {                       // keep showing what we have
+      if (!state.detail || state.detail.d.wp !== wp) return;
+      state.detail.flags.failed = true;
       const el = $('d-updating');
       if (el) el.textContent = stored ? ` · ${T('offline_copy')}` : '';
       return;
@@ -1539,6 +1541,7 @@ function rerenderDetailPreservingUI(d, flags) {
     status: $('log-status').innerHTML,
   } : null;
   const scroll = $('sheet-panel').scrollTop;
+  if (!d.recentLogs && state.detail && state.detail.d.wp === d.wp) d.recentLogs = state.detail.d.recentLogs;
   renderDetail(d, flags);
   open.forEach((id) => { const r = $(id); if (r) r.click(); });
   if (form) { toggleLogForm(d, form); $('log-status').innerHTML = form.status; }
@@ -1793,15 +1796,19 @@ async function loadLogs(d, flags) {
     body.dataset.loaded = '1';
     return;
   }
+  // The full page may have replaced the preview meanwhile, or the user went elsewhere.
+  const isShown = () => state.detail && state.detail.d.wp === d.wp && $('body-logs');
   try {
     const res = await api(`/api/cache/${d.wp}/logs?limit=10`);
-    d.recentLogs = res.logs || [];
-    renderLogsInto(body, d.recentLogs);
-    body.dataset.loaded = '1';
-    $('logs-meta').innerHTML = logsSummary(d.recentLogs);
-    if (flags.saved) await DB.saveCache(d);  // keep offline copy in sync
+    if (!isShown()) return;
+    const now = state.detail.d;
+    now.recentLogs = res.logs || [];
+    renderLogsInto($('body-logs'), now.recentLogs);
+    $('body-logs').dataset.loaded = '1';
+    $('logs-meta').innerHTML = logsSummary(now.recentLogs);
+    if (flags.saved) await DB.saveCache(now);  // keep offline copy in sync
   } catch (e) {
-    body.innerHTML = `<p class="error-text">${errorHTML(e)}</p>`;
+    if (isShown()) $('body-logs').innerHTML = `<p class="error-text">${errorHTML(e)}</p>`;
   }
 }
 

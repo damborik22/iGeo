@@ -47,7 +47,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     // Our own pages stay in the app; everything else opens in Safari or its app.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url, url.scheme != LocalFiles.scheme || url.host != "localhost" else { return decisionHandler(.allow) }
         decisionHandler(.cancel)
         if action.targetFrame?.isMainFrame != false { openExternally(url) }
@@ -65,7 +65,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
-                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
         Task { completionHandler(await ask(message)) }
     }
 

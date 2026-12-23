@@ -226,7 +226,25 @@ function native({ name, args }) {
   check('description page', lastUI('uiPath').path.join() === 'cache-desc' && /červený/.test(sent('cache-desc').html) && !/onerror|<script/.test(sent('cache-desc').html) && await page.locator('#body-desc img').count() === 0);
   await page.evaluate(() => GCNative.ui.pathChanged([])); await act('cache', 'cache-logs', 'tap', ''); await page.waitForTimeout(200);
   check('logs page', rows(sent('cache-logs')).length > 2 && rows(sent('cache-logs')).every((r) => r.kind === 'log' && r.badge), JSON.stringify(sent('cache-logs')).slice(0, 300));
-  await page.evaluate(() => GCNative.ui.pathChanged([])); await act('cache', 'cache-mine', 'tap', ''); await page.waitForTimeout(200);
+  // a slow connection: the logs are opened, twice, before the whole page is there
+  const reopen = (delay) => page.evaluate(async (ms) => {
+    const real = window.realApi = window.realApi || GCNative.api;
+    GCNative.api = async (path, ...rest) => {
+      if (/^\/api\/cache\/[^/]+$/.test(path)) { await new Promise((r) => setTimeout(r, Math.abs(ms))); if (ms < 0) throw new Error('offline'); }
+      return real(path, ...rest);
+    };
+    GCNative.ui.cacheClosed(); await new Promise((r) => setTimeout(r, 50)); openDetail('GC9HJ2J');
+  }, delay);
+  await reopen(600); await page.waitForTimeout(200);
+  await Promise.all([act('cache', 'cache-logs', 'tap', ''), act('cache', 'cache-logs', 'tap', '')]);
+  check('a double tap opens one page', lastUI('uiPath').path.join() === 'cache-logs', JSON.stringify(lastUI('uiPath')));
+  await page.waitForTimeout(1800);
+  check('logs opened early are not lost', rows(sent('cache-logs')).length > 2 && !!row('cache-desc'), JSON.stringify(sent('cache-logs')).slice(0, 300));
+  await reopen(-300); await page.waitForTimeout(150); const early = row('nodesc').title; await page.waitForTimeout(1500);
+  check('no endless loading without a connection', early !== row('nodesc').title && /popis/i.test(row('nodesc').title), `${early} / ${row('nodesc').title}`);
+  await page.evaluate(() => { GCNative.api = window.realApi; GCNative.ui.cacheClosed(); }); await page.waitForTimeout(100);
+  await act('live', 'GC9HJ2J', 'tap', ''); await page.waitForTimeout(500);
+  await act('cache', 'cache-mine', 'tap', ''); await page.waitForTimeout(200);
   check('my logs page', rows(sent('cache-mine')).length > 0, JSON.stringify(sent('cache-mine')).slice(0, 300));
   if (rows(sent('cache-mine')).some((r) => r.trailing)) {
     await act('cache-mine', rows(sent('cache-mine')).find((r) => r.trailing).id, 'tap', ''); await page.waitForTimeout(200);

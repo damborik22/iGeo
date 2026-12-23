@@ -342,6 +342,7 @@ private struct RowView: View {
                                 AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.gray.opacity(0.2) }
                                     .frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 10))
                             }
+                            .buttonStyle(.borderless)       // or a tap anywhere on the log opens the photos
                         }
                     }
                 }

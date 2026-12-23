@@ -111,7 +111,7 @@ window.GCUI = function createUI(call) {
       ] },
       { rows: [
         ...(d.hint ? [{ id: 'hint', kind: 'reveal', title: T('hint'), text: d.hint }] : []),
-        ...(descriptionHTML(d) ? [link('cache-desc', T('description'))] : [{ id: 'nodesc', kind: 'text', title: T(flags.partial ? 'loading' : 'no_desc') }]),
+        ...(descriptionHTML(d) ? [link('cache-desc', T('description'))] : [{ id: 'nodesc', kind: 'text', title: T(flags.partial && !flags.failed ? 'loading' : 'no_desc') }]),
         link('cache-logs', T('recent_logs'), d.recentLogs && d.recentLogs.length ? `${logInfo(d.recentLogs[0].type).g} ${d.recentLogs[0].date || ''}` : ''),
         link('cache-mine', T('my_log')),
         ...((d.waypoints || []).length ? [link('cache-points', T('waypoints'), String(d.waypoints.length))] : []),
@@ -261,6 +261,7 @@ window.GCUI = function createUI(call) {
   async function pendingLog(id) { return (await DB.pendingLogs()).find((p) => `p${p.id}` === id); }
 
   async function openPage(name) {
+    if (path[path.length - 1] === name) return;       // a double tap
     path = [...path, name];
     delete sent[name];
     await send(name);

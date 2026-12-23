@@ -38,6 +38,7 @@ final class ScreenHub: ObservableObject {
         case "uiPresent":
             lastPresented = args["name"] as? String ?? ""
             presented = lastPresented.isEmpty ? nil : Presented(id: lastPresented)
+            if presented == nil { isCacheOpen = false }     // it would come back over the map while the list closes
         case "uiSay": say(args["text"] as? String ?? "", for: args["seconds"] as? Double ?? 4)
         default: return nil
         }
