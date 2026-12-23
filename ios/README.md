@@ -37,6 +37,27 @@ repository secrets exist (Settings › Secrets and variables › Actions):
 | `ASC_ISSUER_ID` | Issuer ID shown above the list of keys |
 | `ASC_KEY_P8` | full text of the downloaded `AuthKey_….p8` file |
 
+The bundle ID is `cz.damborik.igeo`.
+
+## Renewal
+
+TestFlight builds expire after 90 days, so the same workflow uploads a fresh
+build on the 3rd of every month, after the simulator check. If one month
+fails, the next still comes about 30 days before the old build expires.
+
+- **No free Mac:** GitHub drops a build when it has no Mac for it. On every
+  branch, `ios-retry.yml` then starts it again up to 4 times over a few hours.
+- **If it still fails**, GitHub opens an issue called "TestFlight renewal failed",
+  assigned to the repository owner. Fix the cause, then use Actions › iPhone app ›
+  Run workflow on `master`.
+- **Staying switched on:** GitHub stops schedules in public repositories after
+  60 days without activity. Each renewal commits `last-renewal.txt` to count
+  as activity (GitHub does not define the term exactly). If renewals fail for
+  two months and nothing else is pushed, GitHub may switch the schedule off:
+  press Enable workflow on the same page.
+- **Still manual:** renewing the Apple Developer membership, accepting new Apple
+  agreements, and replacing the API key if it is revoked.
+
 ## Radar with the phone locked
 
 While radar is on, the app keeps receiving its location in the background and
@@ -45,5 +66,3 @@ match the filter. iOS shows its location indicator meanwhile. Turning radar off
 (or closing the app from the app switcher) ends it. New caches are not
 downloaded while locked: load or save the area first. Each cache gets its own
 notification; when several arrive together, only one per 30 seconds makes a sound.
-
-The bundle ID is `cz.damborik.igeo`. TestFlight builds expire after 90 days.
