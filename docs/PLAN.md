@@ -17,7 +17,7 @@ choices.
 - **Cache data: scrape geocaching.com** (the c:geo approach). No partner
   API access, no plan to apply for one.
 - Owner: `damborik22`. Bundle ID: `cz.damborik.cgeoios`.
-- Repo (renamed): `damborik22/iOS_geo`. Branch:
+- Repo (renamed): `damborik22/iGeo`. Branch:
   `claude/cgeo-ios-research-lakST`.
 
 ### Why these choices
@@ -239,6 +239,6 @@ When you open this repo in a new chat:
 5. Mapy.com API key: the user does not yet have one when this doc was
    written. Setup instructions in `README.md`. Don't block on it — the
    app falls back to Apple Maps without it.
-6. The repo was renamed from `drone-thermal-camera` to `iOS_geo`. The
+6. The repo was renamed from `drone-thermal-camera` to `iOS_geo` to `iGeo`. The
    sandboxed git proxy in older sessions may still be pinned to the old
    name; new sessions should be started against the new name.
