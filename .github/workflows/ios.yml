@@ -63,6 +63,16 @@ jobs:
           if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] && [ -n "$APPLE_TEAM_ID" ]; then
             echo "yes=1" >> "$GITHUB_OUTPUT"
           else echo "::notice::Apple secrets not set yet - skipping TestFlight upload"; fi
+      - name: Check the secrets' format
+        if: steps.ready.outputs.yes
+        run: |
+          bad=0; err() { echo "::error::$1"; bad=1; }
+          echo "$ASC_KEY_ID" | grep -qE '^[A-Z0-9]{10}$' || err "ASC_KEY_ID should be 10 capital letters/digits, without spaces"
+          echo "$APPLE_TEAM_ID" | grep -qE '^[A-Z0-9]{10}$' || err "APPLE_TEAM_ID should be 10 capital letters/digits, without spaces"
+          echo "$ASC_ISSUER_ID" | grep -qE '^[0-9a-fA-F-]{36}$' || err "ASC_ISSUER_ID should be 36 characters like xxxxxxxx-xxxx-..."
+          printf '%s\n' "$ASC_KEY_P8" | tr -d '\r' | openssl pkey -noout 2>/dev/null || err "ASC_KEY_P8 is not a complete .p8 key (include the BEGIN and END lines)"
+          [ "$ASC_KEY_ID" != "$APPLE_TEAM_ID" ] || err "ASC_KEY_ID and APPLE_TEAM_ID are the same value"
+          exit $bad
       - uses: actions/checkout@v4
         if: steps.ready.outputs.yes
       - if: steps.ready.outputs.yes
@@ -71,7 +81,7 @@ jobs:
         if: steps.ready.outputs.yes
         working-directory: ios
         run: |
-          KEY="$RUNNER_TEMP/key.p8"; printf '%s\n' "$ASC_KEY_P8" > "$KEY"; trap 'rm -f "$KEY"' EXIT
+          KEY="$RUNNER_TEMP/key.p8"; (umask 077; printf '%s\n' "$ASC_KEY_P8" | tr -d '\r' > "$KEY"); trap 'rm -f "$KEY"' EXIT
           xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Release -destination 'generic/platform=iOS' \
             -archivePath build/iGeo.xcarchive CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO archive -quiet
           cat > build/export.plist <<PLIST
