@@ -29,6 +29,7 @@ While radar is on, the app keeps receiving its location in the background and
 `App/Radar.swift` checks the distance to the caches that were on the map and
 match the filter. iOS shows its location indicator meanwhile. Turning radar off
 (or closing the app from the app switcher) ends it. New caches are not
-downloaded while locked: load or save the area first.
+downloaded while locked: load or save the area first. Each cache gets its own
+notification; when several arrive together, only one per 30 seconds makes a sound.
 
 The bundle ID is `cz.damborik.igeo`. TestFlight builds expire after 90 days.

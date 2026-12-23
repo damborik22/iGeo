@@ -16,6 +16,7 @@ final class Radar: NSObject, UNUserNotificationCenterDelegate {
     private var title = ""
     private var targets: [Target] = []
     private var alerted: [String: Double] = [:]     // wp -> alert time, ms since 1970
+    private var lastSound = 0.0                     // ms since 1970
     private var tapped: String?                     // cache whose notification was tapped
     var onTap: () -> Void = {}
 
@@ -59,14 +60,17 @@ final class Radar: NSObject, UNUserNotificationCenterDelegate {
         }
         guard notify, let nearest else { return }
         alerted[nearest.target.wp] = now
-        post(nearest.target, nearest.distance)
+        // Many caches at once (1 km in a city): one sound per 30 s, the rest arrive silently.
+        let audible = now - lastSound > 30_000
+        if audible { lastSound = now }
+        post(nearest.target, nearest.distance, audible: audible)
     }
 
-    private func post(_ target: Target, _ distance: Double) {
+    private func post(_ target: Target, _ distance: Double, audible: Bool) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = "\(target.name) – \(Int(distance.rounded())) m"
-        content.sound = .default
+        if audible { content.sound = .default }
         content.threadIdentifier = "radar"      // stacked together on the lock screen
         content.userInfo = ["wp": target.wp]
         let request = UNNotificationRequest(identifier: "radar-\(target.wp)", content: content, trigger: nil)
