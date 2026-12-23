@@ -36,7 +36,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
-        UIBackgroundModes: [location]   # radar with the phone locked
+        UIBackgroundModes: [location, audio]   # radar with the phone locked: position and chime
         # translated in App/*.lproj/InfoPlist.strings
         NSLocationWhenInUseUsageDescription: Shows your position on the map and the direction and distance to a cache. While radar is on, it also alerts you near a cache with the phone locked.
   iGeoTests:

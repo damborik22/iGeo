@@ -52,6 +52,12 @@ enum SelfTest {
         return JSON.stringify(out);
         """
 
+    static func chimed(_ result: Result<Bool, Error>) {
+        guard isOn else { return }
+        print("RADAR-CHIME", result)
+        fflush(stdout)
+    }
+
     static func notificationAdded(_ error: Error?) {
         guard isOn else { return }
         Task {

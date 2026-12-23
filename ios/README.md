@@ -67,5 +67,7 @@ match the filter. iOS shows its location indicator meanwhile. Turning radar off
 downloaded while locked: load or save the area first. Each cache gets its own
 notification; when several arrive together, only one per 30 seconds makes a sound.
 
-On screen, the radar chime (`App/Chime.swift`) also sounds in silent mode. On the
-lock screen iOS decides: in silent mode notifications only vibrate.
+The radar chime (`App/Chime.swift`) also sounds in silent mode, on screen and
+with the phone locked. It follows the media volume and goes to headphones when
+they are connected. iOS allows this only while the app is running, as it is with
+radar on; the notification's own sound stays quiet in silent mode.

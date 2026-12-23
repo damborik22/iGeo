@@ -65,6 +65,7 @@ jobs:
           if grep -q RADAR-ALERT app.log; then echo 'alerted too early'; exit 1; fi
           xcrun simctl location "$ID" set 50.1003,14.4
           wait_for '^RADAR-ALERT .*Keš poblízku: Radar test – 33 m'
+          wait_for '^RADAR-CHIME success'
           xcrun simctl io "$ID" screenshot radar.png
           xcrun simctl launch "$ID" cz.damborik.igeo
           wait_for '^RADAR-OFF .*"known":true.*"on":false'

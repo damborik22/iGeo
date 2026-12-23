@@ -1,22 +1,31 @@
+import AudioToolbox
 import AVFoundation
 
-/// The radar sound while the app is on screen. Played natively because sound
-/// from the web view follows silent mode, and would stay quiet there.
+/// The radar sound and vibration. Played natively because sound from the web
+/// view, and that of notifications, stays quiet in silent mode.
 /// Same four tones as `radarBeep` in web/static/app.js.
 @MainActor
 final class Chime: NSObject, AVAudioPlayerDelegate {
     static let shared = Chime()
     private var player: AVAudioPlayer?
 
-    /// Returns whether iOS started playing.
-    func play() throws -> Bool {
-        if player == nil {
-            player = try AVAudioPlayer(data: Self.wav)
-            player?.delegate = self
-        }
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, options: .duckOthers)     // audible in silent mode; music only gets quieter
-        try session.setActive(true)
+    /// Call while the app is on screen: changing the category from the
+    /// background is unreliable. Does not touch other apps' sound yet.
+    func prepare() throws {
+        guard player == nil else { return }
+        // Audible in silent mode; music from other apps only gets quieter.
+        try AVAudioSession.sharedInstance().setCategory(.playback, options: .duckOthers)
+        player = try AVAudioPlayer(data: Self.wav)
+        player?.delegate = self
+    }
+
+    /// Returns whether iOS started playing. In the background this needs the
+    /// `audio` background mode and a session that mixes with other apps.
+    func play(times: Int = 1) throws -> Bool {
+        AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+        try prepare()
+        try AVAudioSession.sharedInstance().setActive(true)
+        player?.numberOfLoops = times - 1
         player?.currentTime = 0
         return player?.play() ?? false
     }
