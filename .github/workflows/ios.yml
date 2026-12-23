@@ -81,8 +81,19 @@ jobs:
       - name: Unit tests
         working-directory: ios
         run: |
-          xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Debug -destination "id=$ID" \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO test -quiet
+          tests() { xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Debug -destination "id=$ID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO test -quiet 2>&1 | tee tests.log; }
+          set -o pipefail
+          xcrun simctl terminate "$ID" cz.damborik.igeo || true
+          # what the app is doing if the tests do not get going
+          (sleep 240; sample iGeo 3 -mayDie -file "$PWD/hang.log" > /dev/null 2>&1) & WATCH=$!
+          if tests; then kill $WATCH || true; exit 0; fi
+          # A slow simulator may miss the start of the tests. Only that is worth a second try; a failed test is not.
+          grep -q 'hung before establishing connection' tests.log || exit 1
+          head -80 hang.log || true
+          xcrun simctl spawn "$ID" log show --last 12m --style compact --predicate 'process == "iGeo" AND messageType >= 16' | tail -40 || true
+          xcrun simctl shutdown "$ID"; xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b > /dev/null
+          tests
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: simulator, path: "ios/*.png\nios/*.log", if-no-files-found: ignore }
