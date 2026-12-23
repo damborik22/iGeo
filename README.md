@@ -55,7 +55,7 @@ file on your own server and are never committed.
 | [`web/server/`](web/server/) | FastAPI server: geocaching.com bridge, offline map builder |
 | [`web/static/`](web/static/) | The web app (Leaflet, no build step) |
 | [`ios/`](ios/) | iPhone app: the same UI without a server (in development) |
-| [`.github/workflows/`](.github/workflows/) | Windows exe build, offline map test |
+| [`.github/workflows/`](.github/workflows/) | Windows exe build, offline map for the iPhone app |
 | [`CgeoIOS/`](CgeoIOS/), [`docs/native-app.md`](docs/native-app.md) | Earlier native SwiftUI attempt, parked |
 
 ## Please note

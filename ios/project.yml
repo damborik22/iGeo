@@ -13,6 +13,8 @@ targets:
   iGeo:
     type: application
     platform: iOS
+    scheme:
+      testTargets: [iGeoTests]
     sources:
       - path: App
         excludes: [www]
@@ -37,3 +39,13 @@ targets:
         UIBackgroundModes: [location]   # radar with the phone locked
         # translated in App/*.lproj/InfoPlist.strings
         NSLocationWhenInUseUsageDescription: Shows your position on the map and the direction and distance to a cache. While radar is on, it also alerts you near a cache with the phone locked.
+  iGeoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [tests/unit]
+    dependencies:
+      - target: iGeo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cz.damborik.igeo.tests
+        GENERATE_INFOPLIST_FILE: YES

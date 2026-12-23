@@ -1,9 +1,12 @@
 /* Drives the assembled app (ios/App/www) in Chromium with a fake native side
  * that replays recorded geocaching.com pages.
- * Run: sh ios/build-web.sh && CASES_OUT=/tmp/c.json python3 ios/tests/parity.py && node ios/tests/app.js /tmp/c.json */
+ * Run: sh ios/build-web.sh && CASES_OUT=/tmp/c.json python3 ios/tests/parity.py && python3 ios/tests/map_fixture.py /tmp/map \
+ *      && node ios/tests/app.js /tmp/c.json /tmp/map/release */
 const { chromium } = require('playwright');
 const fs = require('fs'); const http = require('http'); const path = require('path');
 const cases = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const release = JSON.parse(fs.readFileSync(path.join(process.argv[3], 'cz.json'), 'utf8'));
+const map = fs.readFileSync(path.join(process.argv[3], release.file));
 const www = path.join(__dirname, '../App/www');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 let failed = 0; let tiles = 0;
@@ -11,6 +14,12 @@ const check = (name, ok, extra = '') => { if (!ok) failed++; console.log(`${ok ?
 const server = http.createServer((q, r) => {
   const p = decodeURIComponent(q.url.split('?')[0]);
   if (p.startsWith('/__tile/')) { tiles++; r.writeHead(200, { 'Content-Type': 'image/png' }); return r.end(PNG); }
+  if (p === '/offline/cz.pmtiles') {
+    const m = /^bytes=(\d+)-(\d+)$/.exec(q.headers.range || '');
+    if (!m || !n.offline.installed || !q.url.endsWith(`?v=${release.version}`)) { r.writeHead(404); return r.end(); }
+    const part = map.subarray(+m[1], +m[2] + 1);
+    r.writeHead(206, { 'Content-Range': `bytes ${m[1]}-${+m[1] + part.length - 1}/${map.length}` }); return r.end(part);
+  }
   const f = path.join(www, p === '/' ? 'index.html' : p);
   if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
   const t = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' }[path.extname(f)];
@@ -24,7 +33,7 @@ search.results = [at]; search.total = 1; at.code = 'GC9HJ2J';
 const evil = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script><a href="javascript:window.pwned=1">x</a>';
 const detail = pick('detail', 'cache_hint_lazy_loading').replace(/(id="ctl00_ContentBody_LongDescription"[^>]*>)/, `$1${evil}`);
 
-const n = { mode: 'ok', calls: [], posts: [], radar: [], radarState: { on: false, alerted: {} }, notify: true };
+const n = { mode: 'ok', calls: [], posts: [], radar: [], radarState: { on: false, alerted: {} }, notify: true, offline: { state: 'idle' } };
 const reply = (status, body, url, headers = {}) => ({ status, body: typeof body === 'string' ? body : JSON.stringify(body), url, headers });
 function native({ name, args }) {
   n.calls.push(name);
@@ -34,6 +43,11 @@ function native({ name, args }) {
   if (name === 'isSignedIn') return n.mode !== 'signedout';
   if (name === 'signIn') { n.mode = 'ok'; return true; }
   if (name === 'appInfo') return { version: '0.2.0', build: '1' };
+  if (name === 'offlineStatus') return n.offline;
+  if (name === 'offlineLatest') { if (n.mode === 'offline') throw new Error('x'); return release; }
+  if (name === 'offlineDownload') { n.offline = { state: 'downloading', part: { have: 0, size: 400e6 } }; return true; }
+  if (name === 'offlinePause') { n.offline = { ...n.offline, state: 'idle' }; return true; }
+  if (name === 'offlineDelete') { n.offline = { state: 'idle' }; return true; }
   if (name !== 'http') return true;
   const { url } = args;
   if (n.mode === 'offline') throw new Error('The Internet connection appears to be offline.');
@@ -104,6 +118,39 @@ function native({ name, args }) {
   await page.click('[data-tab="tab-settings"]'); await page.waitForTimeout(700);
   check('settings: signed in', /tester/.test(await page.locator('#status-card').innerText()) && /321/.test(await page.locator('#status-card').innerText()));
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-settings.png') });
+  // offline map of Czechia
+  const dl = page.locator('#btn-osm-dl'); const osm = page.locator('#osm-status');
+  const settle = () => page.waitForTimeout(700);
+  const water = () => page.evaluate(() => [...document.querySelectorAll('#map canvas')].some((c) =>
+    String([...c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data]) === '128,222,234,255'));
+  check('offline map: offered with its size', await dl.innerText() === 'Stáhnout mapu (~9 MB)' && await page.locator('#btn-osm-del').isHidden()
+    && await page.locator('#btn-osm-build').isHidden(), await osm.innerText());
+  await page.selectOption('#mapset', 'osm'); await settle();
+  check('offline map: chosen too early, the online map stays', /ještě není v iPhonu/.test(await page.locator('#map-banner').textContent())
+    && await page.evaluate(() => state.tileLayer instanceof L.TileLayer));
+  await dl.click(); n.offline.part.have = 100e6; await settle();
+  check('offline map: progress', /25 % z 400 MB/.test(await dl.innerText()) && /otevřenou/.test(await osm.innerText()), await dl.innerText());
+  await dl.click(); await settle();
+  check('offline map: pause', await dl.innerText() === 'Pokračovat ve stahování' && /25 %/.test(await osm.innerText()));
+  for (const [problem, text] of [['network', /přerušilo/], ['missing', /není ke stažení/], ['space', /asi 350 MB/], ['damaged', /poškozená/], ['failed', /nepodařilo/]]) {
+    n.offline.problem = problem; n.offline.needed = 350e6; await page.evaluate(() => refreshOsmStatus());
+    check(`offline map: ${problem} is explained`, text.test(await osm.innerText()), await osm.innerText());
+  }
+  await dl.click(); n.offline = { state: 'idle', installed: release }; await settle();
+  check('offline map: stored', /9 MB, data z .* ✓/.test(await osm.innerText()) && await dl.isHidden(), await osm.innerText());
+  n.mode = 'offline'; await page.click('[data-tab="tab-map"]'); await settle();
+  check('offline map: drawn without signal', await water());
+  check('offline map: OpenStreetMap is credited', /OpenStreetMap/.test(await page.locator('.leaflet-control-attribution').innerText()));
+  await page.reload(); await page.waitForTimeout(2000);
+  check('offline map: drawn after a restart without signal', await water());
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-offline.png') });
+  await page.click('[data-tab="tab-settings"]'); await settle();
+  if (process.env.SHOT) { await osm.scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOT.replace('.png', '-offline-settings.png') }); }
+  page.once('dialog', (d) => d.dismiss()); await page.click('#btn-osm-del'); await settle();
+  check('offline map: delete asks first', !!n.offline.installed);
+  page.once('dialog', (d) => d.accept()); await page.click('#btn-osm-del'); await settle();
+  check('offline map: deleted, back to the online map', /nestaženo/.test(await osm.innerText())
+    && await page.evaluate(() => !offmapLocalReady() && state.tileLayer instanceof L.TileLayer));
   n.mode = 'signedout'; await page.click('[data-tab="tab-saved"]'); await page.click('[data-tab="tab-settings"]'); await page.waitForTimeout(700);
   check('settings: signed out offers sign-in', /Přihlásit/.test(await page.locator('#nat-account').innerText()));
   await page.click('#nat-account'); await page.waitForTimeout(2000);

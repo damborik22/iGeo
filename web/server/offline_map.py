@@ -7,9 +7,12 @@ find the newest daily planet build on build.protomaps.com, and run
 ranges it needs, so the download is roughly the size of the result.
 
 Run standalone (also used by CI):  python -m server.offline_map [out_dir]
+Add --release to also prepare the files the iPhone app downloads
+(.github/workflows/offline-map.yml publishes them).
 """
 
 import datetime
+import hashlib
 import io
 import json
 import logging
@@ -166,6 +169,38 @@ def build(out_dir: Path, on_progress=None) -> Path:
     return final
 
 
+def release_files(out_dir: Path) -> dict:
+    """Prepares out_dir/release for the iPhone app: the map under a name that
+    changes with its content, and cz.json, which describes the current map."""
+    src = out_dir / FILE_NAME
+    digest = hashlib.sha256()
+    with open(src, "rb") as f:
+        header = f.read(127)
+        f.seek(0)
+        while block := f.read(1 << 20):
+            digest.update(block)
+    if header[:7] != b"PMTiles":
+        raise RuntimeError("not a PMTiles file")
+    note = out_dir / "cz.source.txt"                # …/20261223.pmtiles
+    day = note.read_text().rsplit("/", 1)[-1][:8] if note.exists() else ""
+    if not day.isdigit():
+        day = datetime.date.today().strftime("%Y%m%d")
+    version = f"{day}-{digest.hexdigest()[:8]}"
+    info = {
+        "version": version,
+        "file": f"cz-{version}.pmtiles",
+        "size": src.stat().st_size,
+        "sha256": digest.hexdigest(),
+        "maxZoom": header[101],
+        "builtAt": f"{day[:4]}-{day[4:6]}-{day[6:]}",
+    }
+    release = out_dir / "release"
+    release.mkdir(exist_ok=True)
+    os.replace(src, release / info["file"])
+    (release / "cz.json").write_text(json.dumps(info, indent=2) + "\n")
+    return info
+
+
 def status(out_dir: Path) -> dict:
     f = out_dir / FILE_NAME
     with _lock:
@@ -207,6 +242,9 @@ def start_build(out_dir: Path) -> dict:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("data")
+    args = [a for a in sys.argv[1:] if a != "--release"]
+    out = Path(args[0]) if args else Path("data")
     path = build(out, lambda n: print(f"  {n / 1e6:.0f} MB", flush=True))
     print(f"OK {path} {path.stat().st_size / 1e6:.1f} MB")
+    if "--release" in sys.argv:
+        print(json.dumps(release_files(out)))

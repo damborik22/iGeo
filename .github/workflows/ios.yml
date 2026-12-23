@@ -40,16 +40,23 @@ jobs:
           import json,sys
           d=[x for v in json.load(sys.stdin)['devices'].values() for x in v if x['name'].startswith('iPhone')]
           print(d[0]['udid'])")
+          echo "ID=$ID" >> "$GITHUB_ENV"
           xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID" -b
           xcrun simctl spawn "$ID" defaults write -g AppleLanguages -array cs
           xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/iGeo.app
           xcrun simctl privacy "$ID" grant location cz.damborik.igeo || true
           xcrun simctl location "$ID" set 50.2,14.4
-          SIMCTL_CHILD_SELFTEST=1 xcrun simctl launch --console-pty "$ID" cz.damborik.igeo > app.log 2>&1 &
+          MAP_URL=http://127.0.0.1:8791/
+          python3 tests/map_fixture.py "$RUNNER_TEMP/map" 8791 & FIXTURE=$!
+          SIMCTL_CHILD_SELFTEST=1 SIMCTL_CHILD_OFFLINE_MAP_URL=$MAP_URL xcrun simctl launch --console-pty "$ID" cz.damborik.igeo > app.log 2>&1 &
           for i in $(seq 1 24); do sleep 5; grep -q SELFTEST app.log && break; done
           xcrun simctl io "$ID" screenshot screen.png
           grep SELFTEST app.log || { tail -40 app.log; exit 1; }
           grep -q '"map":true' app.log && grep -q '"db":true' app.log && grep -q '"csp":"on"' app.log
+          # the offline map: downloaded with the button, read by ranges, drawn
+          offline() { grep OFFLINEMAP "$1"; for want in '"stored":true' '"range":"206 bytes 0-6/[0-9]* PMTiles"' '"drawn":true' '"credit":true' "$2"; do
+            grep OFFLINEMAP "$1" | grep -q "$want" || { echo "missing: $want"; return 1; }; done; }
+          offline app.log '"before":false'
           # radar: alert while another app is in front, then hand over and switch off
           wait_for() { for i in $(seq 1 30); do grep -q "$1" app.log && return; sleep 2; done; echo "missing: $1"; tail -40 app.log; exit 1; }
           wait_for '^RADAR-ON .*"on":true'
@@ -63,9 +70,20 @@ jobs:
           wait_for '^RADAR-OFF .*"known":true.*"on":false'
           wait_for '^RADAR-BACKGROUND before:true after:false'
           grep RADAR app.log
+          # the offline map once more after a restart, with nothing left to download from
+          kill $FIXTURE; xcrun simctl terminate "$ID" cz.damborik.igeo || true
+          SIMCTL_CHILD_SELFTEST=1 SIMCTL_CHILD_OFFLINE_MAP_URL=$MAP_URL xcrun simctl launch --console-pty "$ID" cz.damborik.igeo > offline.log 2>&1 &
+          for i in $(seq 1 24); do sleep 5; grep -q SELFTEST offline.log && break; done
+          xcrun simctl io "$ID" screenshot offline.png
+          offline offline.log '"before":true'
+      - name: Unit tests
+        working-directory: ios
+        run: |
+          xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Debug -destination "id=$ID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO test -quiet
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: simulator, path: "ios/screen.png\nios/radar.png\nios/app.log", if-no-files-found: ignore }
+        with: { name: simulator, path: "ios/*.png\nios/*.log", if-no-files-found: ignore }
 
       # Same machine on purpose: a second macOS runner is often not available.
       - name: Are the Apple secrets set?

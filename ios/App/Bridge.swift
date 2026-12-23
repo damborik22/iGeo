@@ -74,6 +74,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         case "copy": UIPasteboard.general.string = args["text"] as? String
         case "share": try share(name: args["name"] as? String ?? "caches.gpx", text: args["text"] as? String ?? "")
         case "clearTiles": await TileStore.shared.clear()
+        case "offlineStatus": return await OfflineMap.shared.status()
+        case "offlineLatest": return try await OfflineMap.shared.latest().details
+        case "offlineDownload": await OfflineMap.shared.start()
+        case "offlinePause": await OfflineMap.shared.pause()
+        case "offlineDelete": await OfflineMap.shared.delete()
         case "appInfo":
             let info = Bundle.main.infoDictionary ?? [:]
             return ["version": info["CFBundleShortVersionString"] as? String ?? "?", "build": info["CFBundleVersion"] as? String ?? "?"]
