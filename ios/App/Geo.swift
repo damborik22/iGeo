@@ -24,6 +24,15 @@ enum Geo {
         angle + (target - angle).remainder(dividingBy: 360)
     }
 
+    /// Which of the eight directions (north first, clockwise) a bearing is in.
+    static func eighth(_ bearing: Double) -> Int { Int((bearing / 45).rounded()) % 8 }
+
+    /// In steps that make sense for GPS, so the text does not flicker: 5 m, 10 m, 0.1 km.
+    static func rough(distance: Double) -> String {
+        let step = distance < 100 ? 5.0 : 10
+        return text(distance: distance < 995 ? (distance / step).rounded() * step : distance)
+    }
+
     static func text(distance: Double) -> String {
         distance < 1000 ? "\(Int(distance.rounded())) m" : String(format: distance >= 10_000 ? "%.0f km" : "%.1f km", distance / 1000)
     }

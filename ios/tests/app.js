@@ -171,7 +171,7 @@ function native({ name, args }) {
   await page.evaluate((p) => { GCNative.onLocation({ ...p, lat: p.lat + 1 }); }, at0);
   await page.click('#btn-radar'); await page.waitForTimeout(300);
   const watched = () => last('radarWatch').caches.map((c) => c.wp);
-  check('radar on: watches what the filter shows', last('radarWatch').radius === 100 && last('radarWatch').title === 'Keš poblízku'
+  check('radar on: watches what the filter shows', last('radarWatch').radius === 100 && last('radarWatch').title === 'Keš poblízku' && last('radarWatch').directions.join() === 'S,SV,V,JV,J,JZ,Z,SZ'
     && watched().includes('GCNEAR') && !watched().some((w) => ['GCFOUND', 'GCOFF', 'GCMYST'].includes(w)), watched().join());
   check('radar on: banner', /zamčeném/.test(await page.locator('#map-banner').innerText()), await page.locator('#map-banner').innerText());
   await page.evaluate((c) => ingestCaches([c], false), cache('GCLATER', { lat: lat + 0.5 })); await page.waitForTimeout(600);

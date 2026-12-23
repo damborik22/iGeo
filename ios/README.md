@@ -86,3 +86,7 @@ The radar chime (`App/Chime.swift`) also sounds in silent mode, on screen and
 with the phone locked. It follows the media volume and goes to headphones when
 they are connected. iOS allows this only while the app is running, as it is with
 radar on; the notification's own sound stays quiet in silent mode.
+
+The nearest cache not found yet, its distance and direction also stay on the lock
+screen and in the Dynamic Island (`App/RadarDisplay.swift`, drawn by `Widget/`, shared
+parts in `Shared/`). iOS ends this after 8 hours; switch radar off and on to get it back.

@@ -83,7 +83,7 @@
   /* ---- radar with the phone locked (Radar.swift) ---- */
 
   const radar = {
-    watch: (radius, caches) => call('radarWatch', { radius, title: T('radar_near'), caches: caches.map(({ wp, name, lat, lon }) => ({ wp, name, lat, lon })) }),
+    watch: (radius, caches) => call('radarWatch', { radius, title: T('radar_near'), directions: T('directions').split(' '), caches: caches.map(({ wp, name, lat, lon }) => ({ wp, name, lat, lon })) }),
     stop: () => call('radarStop'),
     alerted: (wp, time) => call('radarAlerted', { wp, time }),
     chime: () => call('radarChime'),
@@ -202,6 +202,7 @@
       radar_on: 'Radar on – alerts within {0} m, even with the phone locked.',
       gps_stale: 'No fresh GPS position for {0}', compass_calibrate: 'Compass is inaccurate – move the iPhone in a figure of eight.',
       no_heading: 'No compass, arrow relative to north', location_denied: 'Location is off. Allow it in iPhone Settings › iGeo.',
+      directions: 'N NE E SE S SW W NW',
       map: 'Map', dir_n: 'N', dir_e: 'E', dir_s: 'S', dir_w: 'W',
       radar_near: 'Geocache nearby',
       radar_no_notify: 'Radar works only with the app open. For alerts with the phone locked, allow notifications in iPhone Settings › iGeo.',
@@ -235,6 +236,7 @@
       radar_on: 'Radar zapnut – upozorní do {0} m, i při zamčeném telefonu.',
       gps_stale: 'Poloha je stará {0}, GPS teď nemá signál', compass_calibrate: 'Kompas je nepřesný – zakruž iPhonem do osmičky.',
       no_heading: 'Bez kompasu, šipka vůči severu', location_denied: 'Poloha je vypnutá. Povol ji v Nastavení iPhonu › iGeo.',
+      directions: 'S SV V JV J JZ Z SZ',
       map: 'Mapa', dir_n: 'S', dir_e: 'V', dir_s: 'J', dir_w: 'Z',
       radar_near: 'Keš poblízku',
       radar_no_notify: 'Radar funguje jen s otevřenou aplikací. Pro upozornění při zamčeném telefonu povol oznámení v Nastavení iPhonu › iGeo.',

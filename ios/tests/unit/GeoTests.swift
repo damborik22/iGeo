@@ -21,6 +21,8 @@ final class GeoTests: XCTestCase {
     }
 
     func testTexts() {
+        XCTAssertEqual([0, 22, 23, 180, 337, 338, 359.9].map(Geo.eighth), [0, 0, 1, 4, 7, 0, 0])
+        XCTAssertEqual([3, 97.6, 104, 994, 996, 1_260].map(Geo.rough(distance:)), ["5 m", "100 m", "100 m", "990 m", "996 m", "1.3 km"])
         XCTAssertEqual(Geo.text(distance: 12.4), "12 m")
         XCTAssertEqual(Geo.text(distance: 1_234), "1.2 km")
         XCTAssertEqual(Geo.text(distance: 23_456), "23 km")

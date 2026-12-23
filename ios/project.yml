@@ -18,9 +18,12 @@ targets:
     sources:
       - path: App
         excludes: [www]
+      - Shared
       - path: App/www
         type: folder
         buildPhase: resources
+    dependencies:
+      - target: iGeoWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cz.damborik.igeo
@@ -37,9 +40,29 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes: [location, audio, fetch]   # radar with the phone locked, its chime in silent mode; sending waiting logs
+        NSSupportsLiveActivities: true         # radar on the lock screen
         BGTaskSchedulerPermittedIdentifiers: [cz.damborik.igeo.logs]
         # translated in App/*.lproj/InfoPlist.strings
         NSLocationWhenInUseUsageDescription: Shows your position on the map and the direction and distance to a cache. While radar is on, it also alerts you near a cache with the phone locked.
+  # The radar on the lock screen and in the Dynamic Island.
+  iGeoWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cz.damborik.igeo.widget
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: iGeo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, cs]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   iGeoTests:
     type: bundle.unit-test
     platform: iOS

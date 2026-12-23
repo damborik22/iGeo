@@ -1,4 +1,5 @@
 #if DEBUG
+import ActivityKit
 import UserNotifications
 import WebKit
 
@@ -78,12 +79,15 @@ enum SelfTest {
         Task {
             try? await Task.sleep(for: .seconds(2))
             let before = background()
+            let card = Activity<RadarActivity>.activities.first?.content.state      // as on the lock screen
             await report("RADAR-OFF", webView, """
             const known = state.radar.alerted.has('GCRADAR');
             await toggleRadar();
             return JSON.stringify({ known, on: state.radar.on });
             """)
             print("RADAR-BACKGROUND before:\(before) after:\(background())")
+            try? await Task.sleep(for: .seconds(1))
+            print("RADAR-CARD", card.map { "\($0.name) \($0.distance) \($0.direction) near:\($0.isNear)" } ?? "none", "left:\(Activity<RadarActivity>.activities.count)")
             fflush(stdout)
         }
     }

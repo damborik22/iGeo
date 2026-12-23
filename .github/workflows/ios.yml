@@ -70,6 +70,7 @@ jobs:
           xcrun simctl launch "$ID" cz.damborik.igeo
           wait_for '^RADAR-OFF .*"known":true.*"on":false'
           wait_for '^RADAR-BACKGROUND before:true after:false'
+          wait_for '^RADAR-CARD Radar test 35 m J near:true left:0'     # the lock screen
           grep RADAR app.log
           # the offline map once more after a restart, with nothing left to download from
           kill $FIXTURE; xcrun simctl terminate "$ID" cz.damborik.igeo || true

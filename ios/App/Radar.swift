@@ -14,6 +14,8 @@ final class Radar: NSObject, UNUserNotificationCenterDelegate {
     private(set) var isOn = false
     private var radius = 100.0
     private var title = ""
+    private var directions: [String] = []           // N, NE, … in the app's language
+    private let display = RadarDisplay()
     private var targets: [Target] = []
     private var alerted: [String: Double] = [:]     // wp -> alert time, ms since 1970
     private var lastSound = 0.0                     // ms since 1970
@@ -26,16 +28,19 @@ final class Radar: NSObject, UNUserNotificationCenterDelegate {
         try? Chime.shared.prepare()
         radius = args["radius"] as? Double ?? radius
         title = args["title"] as? String ?? title
+        directions = args["directions"] as? [String] ?? directions
         targets = (args["caches"] as? [[String: Any]] ?? []).compactMap {
             guard let wp = $0["wp"] as? String, let lat = $0["lat"] as? Double, let lon = $0["lon"] as? Double else { return nil }
             return Target(wp: wp, name: $0["name"] as? String ?? wp, latitude: lat, longitude: lon)
         }
+        if targets.isEmpty { display.clear() }
     }
 
     func stop() {
         isOn = false
         targets = []
         alerted = [:]
+        display.clear()
     }
 
     /// The web code already alerted for this cache.
@@ -54,11 +59,14 @@ final class Radar: NSObject, UNUserNotificationCenterDelegate {
         guard isOn else { return }
         let now = Date().timeIntervalSince1970 * 1000
         var nearest: (target: Target, distance: Double)?
+        var closest: (target: Target, distance: Double)?        // whether alerted or not
         for target in targets {
             let d = Self.distance(here, target)
+            if d < closest?.distance ?? .infinity { closest = (target, d) }
             if let last = alerted[target.wp], d > radius * 1.5 || now - last > 10 * 60 * 1000 { alerted[target.wp] = nil }
             if d <= radius, alerted[target.wp] == nil, d < nearest?.distance ?? .infinity { nearest = (target, d) }
         }
+        if let closest { show(closest.target, closest.distance, from: here, mayStart: !notify) }
         guard notify, let nearest else { return }
         alerted[nearest.target.wp] = now
         // Many caches at once (1 km in a city): one sound per 30 s, the rest arrive silently.
@@ -68,6 +76,12 @@ final class Radar: NSObject, UNUserNotificationCenterDelegate {
             chime()
         }
         post(nearest.target, nearest.distance, audible: audible)
+    }
+
+    private func show(_ target: Target, _ distance: Double, from here: CLLocationCoordinate2D, mayStart: Bool) {
+        let bearing = Geo.bearing(.init(lat: here.latitude, lon: here.longitude), .init(lat: target.latitude, lon: target.longitude))
+        let direction = directions.count == 8 ? directions[Geo.eighth(bearing)] : ""
+        display.show(.init(name: target.name, distance: Geo.rough(distance: distance), direction: direction, isNear: distance <= radius), mayStart: mayStart)
     }
 
     /// The notification itself is silent in silent mode, so the app sounds too,
@@ -94,12 +108,8 @@ final class Radar: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Same formula as `distanceM` in app.js.
     private static func distance(_ a: CLLocationCoordinate2D, _ b: Target) -> Double {
-        let rad = Double.pi / 180
-        let dLat = (b.latitude - a.latitude) * rad, dLon = (b.longitude - a.longitude) * rad
-        let h = pow(sin(dLat / 2), 2) + cos(a.latitude * rad) * cos(b.latitude * rad) * pow(sin(dLon / 2), 2)
-        return 2 * 6_371_000 * asin(sqrt(h))
+        Geo.distance(.init(lat: a.latitude, lon: a.longitude), .init(lat: b.latitude, lon: b.longitude))
     }
 
     // MARK: Handing over to the web code

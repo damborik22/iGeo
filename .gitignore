@@ -46,3 +46,5 @@ ios/App/www/
 ios/*.xcodeproj/
 ios/build/
 ios/App/Info.plist
+ios/Widget/Info.plist
+ios/*.png
