@@ -98,8 +98,12 @@
   const failure = ({ code, status, message, retryAfter }) => Object.assign(new Error(message), { code, status, retryAfter });
   const reason = (e) => (e.errorCode ? friendlyError({ code: e.errorCode, status: 422, message: e.errorText }) : e.errorText);
 
+  let keeping = Promise.resolve();       // one after another, or an older value could be written last
   const logs = {
-    keep: (name, value) => call('logsKeep', { name, value }).catch(() => {}),
+    keep(name, value) {
+      keeping = keeping.then(() => call('logsKeep', { name, value })).catch(() => {});
+      return keeping;
+    },
 
     // Before anything is drawn: fetch what the app keeps, and hand over once what older versions kept here.
     async open() {

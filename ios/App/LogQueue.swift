@@ -37,7 +37,7 @@ actor LogQueue {
     }
 
     private let file: URL
-    private let send: (Entry, _ check: Bool, _ willSend: () throws -> Void) async throws -> String?
+    private let send: (Entry, _ check: Bool, _ willSend: () async throws -> Void) async throws -> String?
     private var contents = Contents()
     private var unreadable = false              // the file is there, but iOS does not hand it out yet
     private var last: Task<Void, Never>?
@@ -134,7 +134,7 @@ actor LogQueue {
             return try await self.postNow(entry)
         }
         last = Task { _ = try? await turn.value }
-        let (ref, repeated) = try await turn.value
+        let (ref, repeated) = try await withTaskCancellationHandler { try await turn.value } onCancel: { turn.cancel() }
         return (ref, repeated)
     }
 
@@ -142,13 +142,16 @@ actor LogQueue {
         let key = entry.key
         guard contents.posted[key] == nil else { return (nil, true) }
         let ref: String?
+        var sent = false
         do {
             // An answer was lost before? Then look in the logbook first.
             ref = try await send(entry, contents.unsure[key] != nil) {
                 try self.change { $0.unsure[key] = Self.now }       // cannot be noted: not sent
+                sent = true
             }
         } catch let error as LogError {
-            if error.isAnswer { try? change { $0.unsure[key] = nil } }
+            // Only an answer to the log itself counts, not one to the look in the logbook.
+            if sent, error.isAnswer { try? change { $0.unsure[key] = nil } }
             throw error
         }
         try? change { c in
@@ -161,9 +164,10 @@ actor LogQueue {
         return (ref, false)
     }
 
-    /// Sends what waits. Returns what stopped it, if anything.
+    /// Sends what waits. Returns what stopped it, if anything. Stops early when its task is cancelled.
     func flush() async -> LogError? {
         for entry in pending() where entry.draft != true {
+            if Task.isCancelled { break }
             guard contents.entries.contains(entry) else { continue }        // deleted meanwhile
             do {
                 let (ref, repeated) = try await post(entry)

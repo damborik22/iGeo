@@ -68,7 +68,7 @@ struct LogClient {
     // MARK: Posting
 
     /// `willSend` is called right before the log leaves the phone.
-    func post(_ entry: LogQueue.Entry, willSend: () throws -> Void) async throws -> String? {
+    func post(_ entry: LogQueue.Entry, willSend: () async throws -> Void) async throws -> String? {
         guard let type = Self.types[entry.type] else { throw LogError("bad_log_type", 400, "Unsupported log type \(entry.type)") }
         guard !entry.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw LogError("empty_text", 400, "Log text must not be empty") }
         guard entry.date.range(of: #"^\d{4}-\d\d-\d\d$"#, options: .regularExpression) != nil else { throw LogError("bad_date", 400, "date must be YYYY-MM-DD") }
@@ -82,7 +82,7 @@ struct LogClient {
         let log: [String: Any] = ["images": [String](), "logDate": "\(entry.date)T12:00:00", "logText": entry.text, "logType": type,
                                   "trackables": [String](), "geocacheReferenceCode": "", "usedFavoritePoint": false]
         let body = try JSONSerialization.data(withJSONObject: ["0": ["referenceCode": wp, "body": log] as [String: Any]])
-        try willSend()
+        try await willSend()
         let (text, response) = try await request("/api/live/v1/trpc/web.logs.createGeocacheLog", [("batch", "1")], headers: [
             "CSRF-Token": token, "Content-Type": "application/json", "Accept": "application/json", "Origin": Self.base, "Referer": referer,
         ], body: body)
@@ -146,6 +146,9 @@ struct LogClient {
             let digits = text[mark].dropFirst(2).dropLast()
             let value = digits.first.map { "xX".contains($0) } == true ? UInt32(digits.dropFirst(), radix: 16) : UInt32(digits)
             text.replaceSubrange(mark, with: value.flatMap(Unicode.Scalar.init).map { String(Character($0)) } ?? "")
+        }
+        for (name, letter) in ["szlig": "ß", "aelig": "æ", "AElig": "Æ", "oslash": "ø", "Oslash": "Ø", "eth": "ð", "ETH": "Ð", "thorn": "þ", "THORN": "Þ"] {
+            text = text.replacingOccurrences(of: "&\(name);", with: letter)
         }
         return bare(typed: text.replacing("&[A-Za-z]+;", ""))
     }

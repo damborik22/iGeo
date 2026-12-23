@@ -20,6 +20,7 @@ enum LogSender {
             await schedule()        // first: there may be no time left afterwards
             await LogQueue.shared.settle()
             _ = await LogQueue.shared.flush()
+            await schedule()        // again: a log that was on its way may be waiting now
             end()
         }
     }

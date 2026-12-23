@@ -174,6 +174,46 @@ final class LogQueueTests: XCTestCase {
         XCTAssertEqual(site.posts, 2)
     }
 
+    func testFailedLookIsNoAnswer() async throws {
+        let q = queue()
+        try await q.add(log()); site.loseAnswers = 1
+        _ = await q.flush()
+        site.signedIn = false
+        let problem = await q.flush()
+        XCTAssertEqual(problem?.code, "login_failed")
+        site.signedIn = true
+        _ = await q.flush()
+        XCTAssertEqual(site.posts, 1, "still looks in the logbook first")
+    }
+
+    func testChangesWhileSendingAreKept() async throws {
+        let q = queue()
+        for i in 0..<40 {
+            site.loseAnswers = 1
+            async let sending: Void = { _ = try? await q.post(self.log("s\(i)")) }()
+            async let adding: Void = { for j in 0..<4 { _ = try? await q.add(self.log("\(i)-\(j)")) } }()
+            _ = await (sending, adding)
+        }
+        let again = queue(), pending = await again.pending().count
+        XCTAssertEqual(pending, 160)
+        for i in 0..<40 { _ = try await again.post(log("s\(i)")) }
+        XCTAssertEqual(site.posts, 40, "every lost answer was noted")
+    }
+
+    func testCancelledSendingStops() async throws {
+        let q = queue()
+        for i in 0..<5 { try await q.add(log("\(i)")) }
+        site.delay = .milliseconds(100)
+        let work = Task { await q.flush() }
+        try await Task.sleep(for: .milliseconds(50))
+        work.cancel()
+        _ = await work.value
+        XCTAssertLessThan(site.posts, 2)
+        site.delay = nil
+        _ = await q.flush()
+        XCTAssertEqual(site.posts, 5)
+    }
+
     func testSameTextOnAnotherDayIsSent() async throws {
         site.loseAnswers = 1
         site.book = [["LogID": 1, "LogTypeImage": "4.png", "Visited": "05/03/2025", "LogText": "TFTC"]]
@@ -245,6 +285,7 @@ final class LogQueueTests: XCTestCase {
             XCTAssert(LogClient.sameDay("2026-01-02", shown), shown)
         }
         XCTAssertFalse(LogClient.sameDay("2026-01-02", "03/01/2026"))
+        XCTAssertEqual(LogClient.bare(html: "<p>Stra&szlig;e &amp; k&oslash;b &#x159;&nbsp;</p>"), LogClient.bare(typed: "Straße & køb ř"))
         XCTAssertEqual(LogClient.code(1000), "GL3E8")
         XCTAssertEqual(LogClient.code(900_001), "GL1D0A7")     // as gc.js says
     }
