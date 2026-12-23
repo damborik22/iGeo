@@ -374,6 +374,7 @@
       const url = new URL(path, 'http://app');
       const body = opts.body ? JSON.parse(opts.body) : null;
       if (url.pathname === '/api/config') return config();
+      // asked only while no map is stored; the app's own map is GCNative.offlineMap
       if (url.pathname === '/api/offline') return { state: 'idle', message: '', ready: false };
       const m = url.pathname.match(/^\/api\/cache\/(GC[0-9A-Z]{1,12})(\/logs|\/mylogs)?$/i);
       const wp = m && m[1].toUpperCase();
