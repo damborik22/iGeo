@@ -43,14 +43,28 @@ jobs:
           xcrun simctl spawn "$ID" defaults write -g AppleLanguages -array cs
           xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/iGeo.app
           xcrun simctl privacy "$ID" grant location cz.damborik.igeo || true
+          xcrun simctl location "$ID" set 50.2,14.4
           SIMCTL_CHILD_SELFTEST=1 xcrun simctl launch --console-pty "$ID" cz.damborik.igeo > app.log 2>&1 &
           for i in $(seq 1 24); do sleep 5; grep -q SELFTEST app.log && break; done
           xcrun simctl io "$ID" screenshot screen.png
           grep SELFTEST app.log || { tail -40 app.log; exit 1; }
           grep -q '"map":true' app.log && grep -q '"db":true' app.log && grep -q '"csp":"on"' app.log
+          # radar: alert while another app is in front, then hand over and switch off
+          wait_for() { for i in $(seq 1 30); do grep -q "$1" app.log && return; sleep 2; done; echo "missing: $1"; tail -40 app.log; exit 1; }
+          wait_for '^RADAR-ON .*"on":true'
+          xcrun simctl launch "$ID" com.apple.Preferences
+          sleep 40      # longer than iOS lets an ordinary app keep running
+          if grep -q RADAR-ALERT app.log; then echo 'alerted too early'; exit 1; fi
+          xcrun simctl location "$ID" set 50.1003,14.4
+          wait_for '^RADAR-ALERT .*Keš poblízku: Radar test – 33 m'
+          xcrun simctl io "$ID" screenshot radar.png
+          xcrun simctl launch "$ID" cz.damborik.igeo
+          wait_for '^RADAR-OFF .*"known":true.*"on":false'
+          wait_for '^RADAR-BACKGROUND before:true after:false'
+          grep RADAR app.log
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: simulator, path: "ios/screen.png\nios/app.log", if-no-files-found: ignore }
+        with: { name: simulator, path: "ios/screen.png\nios/radar.png\nios/app.log", if-no-files-found: ignore }
 
       # Same machine on purpose: a second macOS runner is often not available.
       - name: Are the Apple secrets set?

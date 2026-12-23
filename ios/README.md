@@ -6,7 +6,7 @@ geocaching.com's own page inside the app.
 
 | Path | What |
 |---|---|
-| `App/` | Swift shell: web view, sign-in, HTTP, GPS/compass, tile store |
+| `App/` | Swift shell: web view, sign-in, HTTP, GPS/compass, radar alerts, tile store |
 | `web/gc.js` | geocaching.com client (port of `web/server`) |
 | `web/native.js` | connects the shared UI (`web/static`) to the Swift side |
 | `build-web.sh` | assembles `App/www` |
@@ -25,7 +25,7 @@ repository secrets exist (Settings › Secrets and variables › Actions):
 
 The bundle ID is `cz.damborik.igeo`.
 
-### Renewal
+## Renewal
 
 TestFlight builds expire after 90 days, so the same workflow uploads a fresh
 build on the 3rd of every month, after the simulator check. If one month
@@ -41,3 +41,12 @@ fails, the next still comes about 30 days before the old build expires.
   press Enable workflow on the same page.
 - **Still manual:** renewing the Apple Developer membership, accepting new Apple
   agreements, and replacing the API key if it is revoked.
+
+## Radar with the phone locked
+
+While radar is on, the app keeps receiving its location in the background and
+`App/Radar.swift` checks the distance to the caches that were on the map and
+match the filter. iOS shows its location indicator meanwhile. Turning radar off
+(or closing the app from the app switcher) ends it. New caches are not
+downloaded while locked: load or save the area first. Each cache gets its own
+notification; when several arrive together, only one per 30 seconds makes a sound.
