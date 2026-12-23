@@ -5,8 +5,8 @@ import SwiftUI
 struct CompassScreen: View {
     @StateObject private var model: CompassModel
     private let texts: [String: String]
-    private let isAwake: Bool           // the screen stays on anyway
     /// "close" or "map"; and whether a draft was saved.
+    private let locked: (Bool) -> Void
     private let done: (String, Bool) -> Void
 
     @State private var isLocked = false
@@ -15,10 +15,10 @@ struct CompassScreen: View {
     @State private var note: String?
     private enum Draft { case none, saved, failed }
 
-    init(model: CompassModel, texts: [String: String], isAwake: Bool, done: @escaping (String, Bool) -> Void) {
+    init(model: CompassModel, texts: [String: String], locked: @escaping (Bool) -> Void, done: @escaping (String, Bool) -> Void) {
         _model = StateObject(wrappedValue: model)
         self.texts = texts
-        self.isAwake = isAwake
+        self.locked = locked
         self.done = done
     }
 
@@ -67,7 +67,7 @@ struct CompassScreen: View {
             Spacer()
             round("lock.fill", "lock") {
                 isLocked = true
-                UIApplication.shared.isIdleTimerDisabled = true
+                locked(true)
             }
             round("xmark", "close") { done("close", draft == .saved) }
         }
@@ -195,7 +195,7 @@ struct CompassScreen: View {
     private func unlock() {
         isLocked = false
         isHolding = false
-        UIApplication.shared.isIdleTimerDisabled = isAwake
+        locked(false)
     }
 
     private func say(_ message: String) {

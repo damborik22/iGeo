@@ -24,7 +24,7 @@ final class ScreenTests: XCTestCase {
         let texts = ["bearing": "Azimut {0}°", "quicklog_btn": "Nalezeno! (uložit koncept)", "mapy_nav": "Navigovat v Mapy.cz", "mapy_show": "Ukázat v Mapy.cz",
                      "gps_waiting": "Čekám na GPS…", "no_heading": "Bez kompasu, šipka vůči severu", "dir_n": "S", "dir_e": "V", "dir_s": "J", "dir_w": "Z"]
         let model = CompassModel(target: .init(wp: "GC1", name: "Keš s hodně dlouhým názvem u starého dubu nad rybníkem", point: .init(lat: 50.09, lon: 14.42)))
-        try await draw("compass", CompassScreen(model: model, texts: texts, isAwake: false) { _, _ in })
+        try await draw("compass", CompassScreen(model: model, texts: texts, locked: { _ in }) { _, _ in })
     }
 
     func testListScreens() async throws {

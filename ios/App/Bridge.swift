@@ -12,6 +12,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
     private var wantsLocation = false          // the web code is listening
     private var inBackground = false
     private var lastLocation: String?
+    // Radar, a map download and a locked compass keep the screen on.
+    private var webKeepsAwake = false { didSet { updateAwake() } }
+    private var compassIsLocked = false { didSet { updateAwake() } }
     private let radar = Radar.shared
     private let hub: ScreenHub
 
@@ -76,7 +79,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
             defer { radar.delivered() }
             return radar.state
         case "compass": return try await compass(args)
-        case "keepAwake": UIApplication.shared.isIdleTimerDisabled = args["on"] as? Bool ?? false
+        case "keepAwake": webKeepsAwake = args["on"] as? Bool ?? false
         case "copy": UIPasteboard.general.string = args["text"] as? String
         case "share": try share(name: args["name"] as? String ?? "caches.gpx", text: args["text"] as? String ?? "")
         case "clearTiles": await TileStore.shared.clear()
@@ -205,6 +208,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
             : "Location is off. Allow it in iPhone Settings › iGeo."
     }
 
+    private func updateAwake() { UIApplication.shared.isIdleTimerDisabled = webKeepsAwake || compassIsLocked }
+
     // MARK: Compass
 
     /// Shows the compass and answers when it is closed.
@@ -212,13 +217,13 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         guard let presenter, presenter.presentedViewController == nil, let name = args["name"] as? String,
               let lat = args["lat"] as? Double, let lon = args["lon"] as? Double else { throw BridgeError.unavailable }
         let model = CompassModel(target: .init(wp: args["wp"] as? String, name: name, point: .init(lat: lat, lon: lon)))
-        let wasAwake = UIApplication.shared.isIdleTimerDisabled        // radar keeps the screen on, too
         return await withCheckedContinuation { continuation in
             var isOpen = true
-            let screen = CompassScreen(model: model, texts: args["texts"] as? [String: String] ?? [:], isAwake: wasAwake) { result, draft in
+            let screen = CompassScreen(model: model, texts: args["texts"] as? [String: String] ?? [:],
+                                       locked: { [weak self] in self?.compassIsLocked = $0 }) { [weak self] result, draft in
                 guard isOpen else { return }        // a second tap while it closes
                 isOpen = false
-                UIApplication.shared.isIdleTimerDisabled = wasAwake
+                self?.compassIsLocked = false
                 presenter.dismiss(animated: true)
                 continuation.resume(returning: ["result": result, "draft": draft])
             }

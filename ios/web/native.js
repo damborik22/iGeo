@@ -156,6 +156,7 @@
     'compass_calibrate', 'no_heading', 'location_denied', 'quicklog_btn', 'quicklog_saved', 'log_not_saved', 'mapy_nav', 'mapy_show',
     'dir_n', 'dir_e', 'dir_s', 'dir_w'];
   async function compass({ wp, name, lat, lon }) {
+    window.GCNative.ui.leave();
     startGeolocation();         // the map shows the way as well
     const texts = Object.fromEntries(COMPASS_TEXTS.map((k) => [k, T(k)]));
     const { result, draft } = await call('compass', { ...(wp && { wp }), name, lat, lon, texts });

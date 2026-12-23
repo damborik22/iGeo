@@ -2572,6 +2572,7 @@ async function refreshSaved() {
   $('saved-actions').classList.toggle('hidden', caches.length === 0);
   $('btn-del-found').classList.toggle('hidden', !caches.some((c) => c.found));
   state.savedCaches = caches;
+  if (window.GCNative) window.GCNative.ui.changed();
 }
 
 /* ---------------- GPX export ---------------- */

@@ -1,3 +1,4 @@
+import Combine
 import WebKit
 
 /// Connects the native tabs and lists with ios/web/ui.js, which decides what they show.
@@ -13,6 +14,7 @@ final class ScreenHub: ObservableObject {
     @Published private(set) var screens: [String: Screen] = [:]
     @Published private(set) var message: String?
     @Published var presented: Presented?
+    private var lastPresented = ""
     private(set) var texts: [String: String] = [:]
     weak var webView: WKWebView?
 
@@ -31,7 +33,9 @@ final class ScreenHub: ObservableObject {
             isSheetOpen = args["open"] as? Bool ?? false
             if isSheetOpen { presented = nil }
         case "uiScreen": screens[args["name"] as? String ?? ""] = try Screen(json: args["json"] as? String ?? "")
-        case "uiPresent": presented = (args["name"] as? String).map(Presented.init)
+        case "uiPresent":
+            lastPresented = args["name"] as? String ?? ""
+            presented = Presented(id: lastPresented)
         case "uiSay": say(args["text"] as? String ?? "", for: args["seconds"] as? Double ?? 4)
         default: return nil
         }
@@ -49,7 +53,7 @@ final class ScreenHub: ObservableObject {
         js("GCNative.ui.act(screen, row, event, value).catch(() => {})", ["screen": screen, "row": row, "event": event, "value": value])
     }
 
-    func dismissed() { js("GCNative.ui.dismissed()", [:]) }
+    func dismissed() { js("GCNative.ui.dismissed(name)", ["name": lastPresented]) }
 
     private func js(_ code: String, _ arguments: [String: Any]) {
         webView?.callAsyncJavaScript(code, arguments: arguments, in: nil, in: .page) { _ in }

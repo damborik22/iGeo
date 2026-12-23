@@ -210,11 +210,14 @@ function native({ name, args }) {
   check('list opens natively', lastUI('uiPresent').name_ === 'live' && rows(sent('live')).some((r) => r.id === 'GC9HJ2J' && r.badge.text === '☺') && await page.locator('#live-list').isHidden());
   await act('live', 'GC9HJ2J', 'tap', ''); await page.waitForTimeout(500);
   check('a tapped cache opens in front', lastUI('uiSheet').open === true && await page.locator('#sheet-code').innerText() === 'GC9HJ2J');
-  await page.evaluate(async () => { await DB.saveCache({ ...(await GCNative.api('/api/cache/GC9HJ2J')), fetchedAt: new Date().toISOString() }); }); await page.click('#sheet-close');
-  check('closing it brings the list back', lastUI('uiSheet').open === false);
+  await page.evaluate(async () => { await DB.saveCache({ ...(await GCNative.api('/api/cache/GC9HJ2J')), fetchedAt: new Date().toISOString() }); });
+  const lists = () => n.ui.filter((u) => u.name === 'uiPresent' && u.name_ === 'live').length; await page.click('#sheet-close'); await page.waitForTimeout(300);
+  check('closing it brings the list back', lastUI('uiSheet').open === false && lists() === 2, String(lists()));
+  await act('live', 'GC9HJ2J', 'tap', ''); await page.waitForTimeout(500); await page.click('#d-compass'); await page.waitForTimeout(300);
+  check('the compass is not covered by the list', lists() === 2, String(lists()));
   await page.click('#btn-filter'); await page.waitForTimeout(300); await act('filter', 'maxD', 'change', '3.5'); await act('filter', 'type-mystery', 'change', '1'); await page.waitForTimeout(100);
   check('filters', lastUI('uiPresent').name_ === 'filter' && rows(sent('filter')).find((r) => r.id === 'maxD').value === '3.5' && await page.evaluate(() => state.filters.maxD === 3.5 && state.filters.types.includes('mystery')));
-  await act('filter', 'all', 'tap', ''); await page.evaluate(() => GCNative.ui.dismissed());
+  await act('filter', 'all', 'tap', ''); await page.evaluate(() => GCNative.ui.dismissed('filter'));
   await go('tab-saved');
   check('saved', lastUI('uiTab').id === 'tab-saved' && rows(sent('tab-saved'))[0].id === 'GC9HJ2J' && sent('tab-saved').menu.length >= 3, JSON.stringify(sent('tab-saved')));
   await act('tab-saved', 'GC9HJ2J', 'delete', ''); await page.waitForTimeout(200);

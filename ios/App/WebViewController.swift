@@ -66,11 +66,20 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        Task { completionHandler(await ask(message)) }
+    }
+
+    private func ask(_ message: String) async -> Bool {
+        // A menu may still be closing; presenting over it would fail without an answer.
+        for _ in 0..<20 where presentedViewController != nil { try? await Task.sleep(for: .milliseconds(100)) }
+        guard presentedViewController == nil else { return false }
         let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
         let cancel = Bundle.main.preferredLocalizations.first == "cs" ? "Zrušit" : "Cancel"
-        alert.addAction(UIAlertAction(title: cancel, style: .cancel) { _ in completionHandler(false) })
-        alert.addAction(UIAlertAction(title: "OK", style: .destructive) { _ in completionHandler(true) })
-        present(alert, animated: true)
+        return await withCheckedContinuation { answer in
+            alert.addAction(UIAlertAction(title: cancel, style: .cancel) { _ in answer.resume(returning: false) })
+            alert.addAction(UIAlertAction(title: "OK", style: .destructive) { _ in answer.resume(returning: true) })
+            present(alert, animated: true)
+        }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

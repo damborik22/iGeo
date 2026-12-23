@@ -12,6 +12,7 @@ window.GCUI = function createUI(call) {
   let tab = 'tab-map';
   let presented = null;         // 'live' or 'filter', shown over the map
   let sheetOpen = false;        // a cache or log form of the web view is in front
+  let backToList = false;       // the cache in front was opened from the list over the map
   const sent = {};
   const ranks = {};
 
@@ -63,7 +64,7 @@ window.GCUI = function createUI(call) {
       const here = herePos();
       const running = srefresh.running && $('btn-refresh-saved').textContent;
       return {
-        title: T('saved_title'), empty: lines(T('saved_empty')),
+        title: T('saved_title'), empty: state.savedCaches ? lines(T('saved_empty')) : '',
         sections: [
           ...(running ? [{ rows: [button('refresh', running)] }] : []),
           { rows: inOrder('saved', caches.map((c) => cacheRow(c, here, true))) },
@@ -226,13 +227,20 @@ window.GCUI = function createUI(call) {
     sheet(open) {
       if (sheetOpen === open) return;
       sheetOpen = open;
-      if (isNative) { if (open) presented = null; call('uiSheet', { open }).catch(() => {}); updateSoon(); }
+      if (!isNative) return;
+      if (open) { backToList = presented === 'live'; presented = null; }
+      call('uiSheet', { open }).catch(() => {});
+      updateSoon();
+      if (!open) setTimeout(() => { if (backToList && !sheetOpen) this.present('live', true); backToList = false; }, 50);
     },
+    changed: updateSoon,
+    // The compass opens next: nothing may be in its way.
+    leave() { backToList = false; },
     // Returns whether the app shows it itself.
-    present(name) {
+    present(name, again) {
       if (!isNative) return false;
       presented = name;
-      delete ranks.live;
+      if (!again) delete ranks.live;
       delete sent[name];
       send(name).then(() => call('uiPresent', { name })).catch(() => {});
       return true;
@@ -240,7 +248,7 @@ window.GCUI = function createUI(call) {
     say(text, ms) { if (isNative && visible()) call('uiSay', { text, seconds: (ms || 4000) / 1000 }).catch(() => {}); },
 
     /* called by Swift */
-    dismissed() { presented = null; updateSoon(); },
+    dismissed(name) { if (presented === name) presented = null; updateSoon(); },
     async act(name, id, event, value) {
       try { await actions[name](id, event, value); } finally { delete sent[name]; updateSoon(); }
     },

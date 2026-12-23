@@ -12,7 +12,7 @@ enum SelfTest {
         try? await Task.sleep(for: .seconds(6))
         await report("OFFLINEMAP", webView, offlineMap)
         await report("SELFTEST", webView, """
-        const out = { lang: navigator.language, map: !!state.map, tabs: document.querySelectorAll('#tabbar button').length };
+        const out = { lang: navigator.language, map: !!state.map, native: document.documentElement.classList.contains('native-ui'), tabs: document.querySelectorAll('#tabbar button').length };
         await DB.saveCache({ wp: 'GCTEST', name: 'x' }); out.db = !!(await DB.getCache('GCTEST')); await DB.deleteCache('GCTEST');
         await DB.queueLog({ wp: 'GCTEST', type: 'note', text: 'x', date: '2026-01-02', draft: true });
         const logs = await DB.pendingLogs(); out.db = out.db && logs.length === 1 && logs[0].draft === true;

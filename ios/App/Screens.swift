@@ -8,9 +8,11 @@ struct RootView: View {
         ZStack(alignment: .bottom) {
             WebScreen(hub: hub).ignoresSafeArea()
                 .accessibilityHidden(showsList)
-            if showsList {
+            if hub.tab != ScreenHub.map, !hub.tabs.isEmpty {
                 NavigationStack { ScreenView(hub: hub, name: hub.tab) }
                     .id(hub.tab)        // a new tab starts at the top
+                    // Only hidden behind an open cache, to keep its place.
+                    .opacity(showsList ? 1 : 0).allowsHitTesting(showsList).accessibilityHidden(!showsList)
                     .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: TabStrip.height) }
             }
             if !hub.isSheetOpen, !hub.tabs.isEmpty { TabStrip(hub: hub) }
@@ -133,6 +135,7 @@ private struct RowView: View {
     let row: Screen.Row
     let act: (_ event: String, _ value: String) -> Void
     @State private var typed: String?       // a field being edited
+    @FocusState private var isEditing: Bool
 
     var body: some View {
         switch row.kind {
@@ -161,7 +164,10 @@ private struct RowView: View {
                 Text(row.title).font(.caption).foregroundStyle(.secondary)
                 TextField(row.title, text: Binding(get: { typed ?? row.value ?? "" }, set: { typed = $0 }))
                     .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done)
-                    .onSubmit { if let typed, typed != row.value { act("change", typed) } }
+                    .focused($isEditing)
+                    .onChange(of: isEditing) { _, now in        // Done, scrolling away or another tab
+                        if !now, let typed, typed != row.value { act("change", typed) }
+                    }
             }
         }
     }
