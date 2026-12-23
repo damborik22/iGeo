@@ -1009,6 +1009,7 @@ function applyFilters() {
   }
   updateFilterBadge();
   if (state.view === 'list') renderLiveList();
+  radarWatchSoon();
 }
 
 function activeFilterCount() {
@@ -1317,6 +1318,7 @@ async function toggleRadar() {
   if (r.on) {
     r.on = false;
     r.alerted.clear();
+    if (window.GCNative) window.GCNative.radar.stop();
     $('btn-radar').classList.remove('radar-on');
     $('radar-alert').classList.add('hidden');
     if (r.wakeLock) { try { await r.wakeLock.release(); } catch { /* ok */ } r.wakeLock = null; }
@@ -1326,10 +1328,41 @@ async function toggleRadar() {
   r.on = true;
   $('btn-radar').classList.add('radar-on');
   startGeolocation();
+  radarWatch();
   initAudio();          // user gesture: unlock audio now
   await acquireWakeLock();
   showBanner(T('radar_on', r.radius), 3500);
   radarCheck();
+  if (window.GCNative && !(await window.GCNative.radar.askNotifications()) && r.on) showBanner(T('radar_no_notify'), 7000);
+}
+
+/* iPhone app only: with the phone locked this page is suspended, so the app
+   watches the same caches itself (ios/App/Radar.swift). */
+function radarWatch() {
+  if (!window.GCNative || !state.radar.on) return;
+  window.GCNative.radar.watch(state.radar.radius, [...state.cacheData.values()].filter(radarWants));
+}
+function radarWatchSoon() {
+  if (!window.GCNative) return;
+  clearTimeout(state.radar.watchTimer);
+  state.radar.watchTimer = setTimeout(radarWatch, 400);
+}
+
+/* iPhone app only: back from the background, or the page was reloaded while
+   radar was on. Takes over what was alerted meanwhile. */
+function radarRestore(s) {
+  const r = state.radar;
+  if (s.on) {
+    r.alerted = new Map(Object.entries(s.alerted));
+    if (!r.on) {
+      r.on = true;
+      $('btn-radar').classList.add('radar-on');
+      startGeolocation();
+      initAudio();
+      acquireWakeLock();
+    }
+  }
+  if (s.open) openDetail(s.open);
 }
 
 async function acquireWakeLock() {
@@ -1373,6 +1406,11 @@ function radarBeep() {
   });
 }
 
+function radarWants(c) {
+  return matchesFilter(c) && !c.found && (!c.status || c.status === 'enabled');
+}
+
+// The iPhone app repeats these rules in ios/App/Radar.swift: change both.
 function radarCheck() {
   const r = state.radar;
   const here = herePos();
@@ -1381,8 +1419,7 @@ function radarCheck() {
   let nearest = null;
 
   for (const c of state.cacheData.values()) {
-    if (!matchesFilter(c) || c.found) continue;
-    if (c.status && c.status !== 'enabled') continue;
+    if (!radarWants(c)) continue;
     const d = distanceM(here, c);
     // hysteresis: re-arm once clearly outside the radius, re-alert after 10 min
     const last = r.alerted.get(c.wp);
@@ -1394,6 +1431,7 @@ function radarCheck() {
 
   if (nearest) {
     r.alerted.set(nearest.c.wp, now);
+    if (window.GCNative) window.GCNative.radar.alerted(nearest.c.wp, now);
     radarBeep();
     const el = $('radar-alert');
     el.innerHTML = `<b>${esc(nearest.c.name)}</b>${T('radar_away', Math.round(nearest.d))}`;
@@ -2584,7 +2622,8 @@ async function boot() {
   buildFilterUI();
   updateFilterBadge();
   initSearch();
-  restoreSummaries();
+  const restored = restoreSummaries();
+  if (window.GCNative) restored.then(window.GCNative.radar.state).then(radarRestore);
 
   document.querySelectorAll('#seg-view button').forEach((b) => {
     b.onclick = () => setView(b.dataset.view);
@@ -2645,6 +2684,7 @@ async function boot() {
   $('radar-radius').onchange = (e) => {
     state.radar.radius = Number(e.target.value);
     localStorage.setItem('radarRadius', e.target.value);
+    radarWatch();
   };
   $('btn-test-sound').onclick = () => { initAudio(); radarBeep(); };
   $('btn-flush').onclick = flushPending;

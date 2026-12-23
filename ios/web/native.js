@@ -80,6 +80,16 @@
     },
   } });
 
+  /* ---- radar with the phone locked (Radar.swift) ---- */
+
+  const radar = {
+    watch: (radius, caches) => call('radarWatch', { radius, title: T('radar_near'), caches: caches.map(({ wp, name, lat, lon }) => ({ wp, name, lat, lon })) }),
+    stop: () => call('radarStop'),
+    alerted: (wp, time) => call('radarAlerted', { wp, time }),
+    askNotifications: () => call('radarAskNotifications'),
+    state: () => call('radarState'),
+  };
+
   /* ---- clipboard and sharing ---- */
 
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text) => call('copy', { text }) } });
@@ -116,6 +126,9 @@
       osm_err_failed: 'The map could not be saved. Try again.',
       sign_in: 'Sign in to geocaching.com', sign_out: 'Sign out',
       mapy_key: 'Mapy.com API key', mapy_save: 'Save key', mapy_get: 'Free key: developer.mapy.com',
+      radar_on: 'Radar on – alerts within {0} m, even with the phone locked.',
+      radar_near: 'Geocache nearby',
+      radar_no_notify: 'Radar works only with the app open. For alerts with the phone locked, allow notifications in iPhone Settings › iGeo.',
     },
     cs: {
       err_network: 'Bez připojení. Zkontroluj signál.',
@@ -143,6 +156,9 @@
       osm_err_failed: 'Mapu se nepodařilo uložit. Zkus to znovu.',
       sign_in: 'Přihlásit ke geocaching.com', sign_out: 'Odhlásit',
       mapy_key: 'API klíč Mapy.com', mapy_save: 'Uložit klíč', mapy_get: 'Klíč zdarma: developer.mapy.com',
+      radar_on: 'Radar zapnut – upozorní do {0} m, i při zamčeném telefonu.',
+      radar_near: 'Keš poblízku',
+      radar_no_notify: 'Radar funguje jen s otevřenou aplikací. Pro upozornění při zamčeném telefonu povol oznámení v Nastavení iPhonu › iGeo.',
     },
   };
 
@@ -274,12 +290,18 @@
     api,
     offlineMap,
     strings,
+    radar,
     renderSettings,
     clearTiles: () => call('clearTiles'),
     // called by Swift
     onLocation(p) {
       const pos = { timestamp: p.t, coords: { latitude: p.lat, longitude: p.lon, accuracy: p.acc, altitude: p.alt, heading: null, speed: null } };
       [...watchers.values()].forEach((w) => w.ok(pos));
+    },
+    onRadar(s) {
+      if (!state.map) return false;       // still starting: boot() asks for it
+      radarRestore(s);
+      return true;
     },
     onLocationError(message) { [...watchers.values()].forEach((w) => w.err && w.err({ code: 1, message })); },
     onHeading(deg) {

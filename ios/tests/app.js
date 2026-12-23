@@ -33,10 +33,13 @@ search.results = [at]; search.total = 1; at.code = 'GC9HJ2J';
 const evil = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script><a href="javascript:window.pwned=1">x</a>';
 const detail = pick('detail', 'cache_hint_lazy_loading').replace(/(id="ctl00_ContentBody_LongDescription"[^>]*>)/, `$1${evil}`);
 
-const n = { mode: 'ok', calls: [], posts: [], offline: { state: 'idle' } };
+const n = { mode: 'ok', calls: [], posts: [], radar: [], radarState: { on: false, alerted: {} }, notify: true, offline: { state: 'idle' } };
 const reply = (status, body, url, headers = {}) => ({ status, body: typeof body === 'string' ? body : JSON.stringify(body), url, headers });
 function native({ name, args }) {
   n.calls.push(name);
+  if (name.startsWith('radar')) n.radar.push({ name, ...args });
+  if (name === 'radarState') return n.radarState;
+  if (name === 'radarAskNotifications') return n.notify;
   if (name === 'isSignedIn') return n.mode !== 'signedout';
   if (name === 'signIn') { n.mode = 'ok'; return true; }
   if (name === 'appInfo') return { version: '0.2.0', build: '1' };
@@ -154,6 +157,39 @@ function native({ name, args }) {
   check('sign-in reloads and works', n.calls.includes('signIn') && await page.locator('.pin-wrap').count() >= 1);
   n.mode = 'limit'; const e = await page.evaluate(() => GCNative.api('/api/cache/GC9HJ2J?fresh=1').catch((x) => ({ code: x.code, s: x.status, r: x.retryAfter })));
   check('rate limit carries the wait time', e.code === 'rate_limited' && e.r === 25);
+  // radar: the app side gets the caches to watch and shares what was alerted
+  n.mode = 'ok'; await page.click('[data-tab="tab-map"]');
+  const cache = (wp, more) => ({ wp, name: wp, type: 'traditional', status: 'enabled', found: false, lat, lon, ...more });
+  const last = (name) => n.radar.filter((r) => r.name === name).pop();
+  const alertShown = () => page.locator('#radar-alert:not(.hidden)').count();
+  const at0 = { lat, lon, acc: 5, alt: 0, t: 0 };
+  await page.evaluate((list) => ingestCaches(list, false), [cache('GCNEAR'), cache('GCFOUND', { found: true }), cache('GCOFF', { status: 'disabled' }), cache('GCMYST', { type: 'mystery' })]);
+  await page.waitForTimeout(600);
+  check('radar off: nothing is watched', !last('radarWatch'));
+  await page.evaluate((p) => { GCNative.onLocation({ ...p, lat: p.lat + 1 }); }, at0);
+  await page.click('#btn-radar'); await page.waitForTimeout(300);
+  const watched = () => last('radarWatch').caches.map((c) => c.wp);
+  check('radar on: watches what the filter shows', last('radarWatch').radius === 100 && last('radarWatch').title === 'Keš poblízku'
+    && watched().includes('GCNEAR') && !watched().some((w) => ['GCFOUND', 'GCOFF', 'GCMYST'].includes(w)), watched().join());
+  check('radar on: banner', /zamčeném/.test(await page.locator('#map-banner').innerText()), await page.locator('#map-banner').innerText());
+  await page.evaluate((c) => ingestCaches([c], false), cache('GCLATER', { lat: lat + 0.5 })); await page.waitForTimeout(600);
+  check('radar on: newly loaded caches are added', watched().includes('GCLATER'));
+  await page.evaluate((p) => { GCNative.onRadar({ on: true, alerted: { GCNEAR: Date.now() } }); GCNative.onLocation(p); }, at0);
+  check('no second alert after one on the lock screen', await alertShown() === 0);
+  await page.evaluate((p) => { GCNative.onRadar({ on: true, alerted: {} }); GCNative.onLocation(p); }, at0); await page.waitForTimeout(100);
+  check('alert on screen is reported to the app', await alertShown() === 1 && last('radarAlerted').wp === 'GCNEAR' && last('radarAlerted').time > 1e12);
+  await page.click('[data-tab="tab-settings"]'); await page.selectOption('#radar-radius', '1000'); await page.waitForTimeout(100);
+  check('1 km can be chosen and reaches the app', last('radarWatch').radius === 1000);
+  await page.click('[data-tab="tab-map"]');
+  n.radarState = { on: true, alerted: { GCNEAR: Date.now() }, open: 'GC9HJ2J' };
+  await page.reload(); await page.waitForTimeout(1500);
+  check('reload keeps radar on', await page.evaluate(() => state.radar.on && state.radar.alerted.has('GCNEAR')));
+  check('tapped notification opens the cache', /GC9HJ2J/.test(await page.locator('#sheet-code').innerText()));
+  await page.click('#sheet-close'); await page.click('#btn-radar'); await page.waitForTimeout(600);
+  check('radar off stops the app side', n.radar[n.radar.length - 1].name === 'radarStop');
+  n.notify = false; await page.click('#btn-radar'); await page.waitForTimeout(300);
+  check('refused notifications are explained', /povol oznámení/.test(await page.locator('#map-banner').innerText()));
+  await page.click('#btn-radar');
   check('no JS errors', !errors.length, errors.join(' | '));
   await browser.close(); server.close(); process.exit(failed ? 1 : 0);
 })();
