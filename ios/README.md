@@ -36,7 +36,8 @@ fails, the next still comes about 30 days before the old build expires.
   Run workflow on `master`.
 - **Staying switched on:** GitHub stops schedules in public repositories after
   60 days without activity. Each renewal commits `last-renewal.txt` to count
-  as activity (GitHub does not define the term exactly). If renewals fail for two months and nothing else is pushed, GitHub
-  may switch the schedule off: press Enable workflow on the same page.
+  as activity (GitHub does not define the term exactly). If renewals fail for
+  two months and nothing else is pushed, GitHub may switch the schedule off:
+  press Enable workflow on the same page.
 - **Still manual:** renewing the Apple Developer membership, accepting new Apple
   agreements, and replacing the API key if it is revoked.

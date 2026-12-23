@@ -109,7 +109,7 @@ jobs:
   # Note each renewal in the repository. GitHub switches off schedules in public
   # repositories after 60 days without activity; this monthly commit keeps it active.
   record:
-    needs: testflight
+    needs: build
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -129,7 +129,7 @@ jobs:
 
   # A renewal that did not finish opens an issue assigned to the owner (GitHub e-mails it).
   alert:
-    needs: [check, testflight, record]
+    needs: [build, record]
     if: always() && github.event_name == 'schedule' && needs.record.result != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -140,7 +140,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TITLE: TestFlight renewal failed
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      RESULTS: "check: ${{ needs.check.result }}, upload: ${{ needs.testflight.result }}, record: ${{ needs.record.result }}"
+      RESULTS: "check and upload: ${{ needs.build.result }}, record: ${{ needs.record.result }}"
     steps:
       - run: |
           BODY="The monthly iGeo renewal did not finish ($RESULTS). Details: $RUN
