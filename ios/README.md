@@ -11,7 +11,7 @@ geocaching.com's own page inside the app.
 | `web/gc.js` | geocaching.com client (port of `web/server`) |
 | `web/native.js` | connects the shared UI (`web/static`) to the Swift side |
 | `build-web.sh` | assembles `App/www` |
-| `tests/` | `parity.py` compares `gc.js` with the Python server on recorded pages; `app.js` drives the assembled app; `unit/` tests the map download and range reads; `map_fixture.py` makes a tiny made-up map for them |
+| `tests/` | `parity.py` compares `gc.js` with the Python server on recorded pages; `app.js` drives the assembled app; `trouble.js` checks what happens with no signal, lost answers and an expired sign-in; `unit/` tests the map download and range reads; `map_fixture.py` makes a tiny made-up map for them |
 
 ## Offline map of Czechia
 

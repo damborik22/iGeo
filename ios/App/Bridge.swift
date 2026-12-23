@@ -19,7 +19,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         let config = URLSessionConfiguration.default
         config.httpCookieStorage = .shared
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForRequest = 20       // without any data
+        config.timeoutIntervalForResource = 60      // in all, on a trickling signal
         return URLSession(configuration: config)
     }()
 
