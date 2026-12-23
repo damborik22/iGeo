@@ -13,6 +13,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
     private var inBackground = false
     private var lastLocation: String?
     private let radar = Radar.shared
+    private let hub: ScreenHub
 
     /// The only hosts the web code may reach through native HTTP.
     private static let hosts: Set<String> = ["www.geocaching.com", "api.mapy.com"]
@@ -25,8 +26,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         return URLSession(configuration: config)
     }()
 
-    init(presenter: UIViewController) {
+    init(presenter: UIViewController, hub: ScreenHub) {
         self.presenter = presenter
+        self.hub = hub
         super.init()
         location.delegate = self
         location.desiredAccuracy = kCLLocationAccuracyBest
@@ -87,6 +89,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
             let info = Bundle.main.infoDictionary ?? [:]
             return ["version": info["CFBundleShortVersionString"] as? String ?? "?", "build": info["CFBundleVersion"] as? String ?? "?"]
         default:
+            if let answer = try hub.answer(name, args) { return answer }
             guard let answer = try await LogQueue.shared.answer(name, args) else { throw BridgeError.unknown(name) }
             return answer
         }

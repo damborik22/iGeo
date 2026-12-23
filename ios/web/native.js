@@ -202,6 +202,7 @@
       radar_on: 'Radar on – alerts within {0} m, even with the phone locked.',
       gps_stale: 'No fresh GPS position for {0}', compass_calibrate: 'Compass is inaccurate – move the iPhone in a figure of eight.',
       no_heading: 'No compass, arrow relative to north', location_denied: 'Location is off. Allow it in iPhone Settings › iGeo.',
+      remove: 'Delete', confirm_del_log: 'Delete this log? It has not been sent.', quicklog_saved: '✓ Draft saved — finish it in Logs',
       directions: 'N NE E SE S SW W NW',
       map: 'Map', dir_n: 'N', dir_e: 'E', dir_s: 'S', dir_w: 'W',
       radar_near: 'Geocache nearby',
@@ -236,6 +237,7 @@
       radar_on: 'Radar zapnut – upozorní do {0} m, i při zamčeném telefonu.',
       gps_stale: 'Poloha je stará {0}, GPS teď nemá signál', compass_calibrate: 'Kompas je nepřesný – zakruž iPhonem do osmičky.',
       no_heading: 'Bez kompasu, šipka vůči severu', location_denied: 'Poloha je vypnutá. Povol ji v Nastavení iPhonu › iGeo.',
+      remove: 'Smazat', confirm_del_log: 'Smazat tento log? Ještě nebyl odeslaný.', quicklog_saved: '✓ Koncept uložen — dokončíš v Logách',
       directions: 'S SV V JV J JZ Z SZ',
       map: 'Mapa', dir_n: 'S', dir_e: 'V', dir_s: 'J', dir_w: 'Z',
       radar_near: 'Keš poblízku',
@@ -370,6 +372,7 @@
 
   window.GCNative = {
     api,
+    ui: window.GCUI(call),
     offlineMap,
     strings,
     radar,

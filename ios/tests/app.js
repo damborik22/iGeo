@@ -33,7 +33,7 @@ search.results = [at]; search.total = 1; at.code = 'GC9HJ2J';
 const evil = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script><a href="javascript:window.pwned=1">x</a>';
 const detail = pick('detail', 'cache_hint_lazy_loading').replace(/(id="ctl00_ContentBody_LongDescription"[^>]*>)/, `$1${evil}`);
 
-const n = { mode: 'ok', calls: [], posts: [], radar: [], radarState: { on: false, alerted: {} }, notify: true, offline: { state: 'idle' } };
+const n = { ui: [], nativeUI: false, mode: 'ok', calls: [], posts: [], radar: [], radarState: { on: false, alerted: {} }, notify: true, offline: { state: 'idle' } };
 const reply = (status, body, url, headers = {}) => ({ status, body: typeof body === 'string' ? body : JSON.stringify(body), url, headers });
 const logs = require('./fake-logs')(async (args) => native({ name: 'http', args }));
 function native({ name, args }) {
@@ -42,6 +42,7 @@ function native({ name, args }) {
   if (name.startsWith('radar')) n.radar.push({ name, ...args });
   if (name === 'radarState') return n.radarState;
   if (name === 'compass') { n.compass = args; return { result: 'map', draft: false }; }
+  if (name.startsWith('ui')) { n.ui.push({ ...args, name_: args.name, name }); return name === 'uiReady' && n.nativeUI ? { tab: 'tab-map' } : true; }
   if (name === 'radarAskNotifications') return n.notify;
   if (name === 'isSignedIn') return n.mode !== 'signedout';
   if (name === 'signIn') { n.mode = 'ok'; return true; }
@@ -196,6 +197,46 @@ function native({ name, args }) {
   n.notify = false; await page.click('#btn-radar'); await page.waitForTimeout(300);
   check('refused notifications are explained', /povol oznámení/.test(await page.locator('#map-banner').innerText()));
   await page.click('#btn-radar');
+
+  { // native tabs and lists: what the web side sends and what taps do
+  n.nativeUI = true; n.mode = 'ok'; n.radarState = { on: false, alerted: {} }; await page.reload(); await page.waitForTimeout(1500);
+  const sent = (name) => { const s = n.ui.filter((u) => u.name === 'uiScreen' && u.name_ === name).pop(); return s && JSON.parse(s.json); };
+  const lastUI = (name) => n.ui.filter((u) => u.name === name).pop();
+  const act = (...a) => page.evaluate((x) => GCNative.ui.act(...x), a);
+  const go = async (id) => { await page.evaluate((i) => document.querySelector(`[data-tab="${i}"]`).click(), id); await page.waitForTimeout(400); };
+  const rows = (s) => s.sections.flatMap((x) => x.rows);
+  check('web tab bar is gone', await page.locator('#tabbar').isHidden() && lastUI('uiReady').tabs.length === 4);
+  await page.click('[data-view="list"]'); await page.waitForTimeout(300);
+  check('list opens natively', lastUI('uiPresent').name_ === 'live' && rows(sent('live')).some((r) => r.id === 'GC9HJ2J' && r.badge.text === '☺') && await page.locator('#live-list').isHidden());
+  await act('live', 'GC9HJ2J', 'tap', ''); await page.waitForTimeout(500);
+  check('a tapped cache opens in front', lastUI('uiSheet').open === true && await page.locator('#sheet-code').innerText() === 'GC9HJ2J');
+  await page.evaluate(async () => { await DB.saveCache({ ...(await GCNative.api('/api/cache/GC9HJ2J')), fetchedAt: new Date().toISOString() }); }); await page.click('#sheet-close');
+  check('closing it brings the list back', lastUI('uiSheet').open === false);
+  await page.click('#btn-filter'); await page.waitForTimeout(300); await act('filter', 'maxD', 'change', '3.5'); await act('filter', 'type-mystery', 'change', '1'); await page.waitForTimeout(100);
+  check('filters', lastUI('uiPresent').name_ === 'filter' && rows(sent('filter')).find((r) => r.id === 'maxD').value === '3.5' && await page.evaluate(() => state.filters.maxD === 3.5 && state.filters.types.includes('mystery')));
+  await act('filter', 'all', 'tap', ''); await page.evaluate(() => GCNative.ui.dismissed());
+  await go('tab-saved');
+  check('saved', lastUI('uiTab').id === 'tab-saved' && rows(sent('tab-saved'))[0].id === 'GC9HJ2J' && sent('tab-saved').menu.length >= 3, JSON.stringify(sent('tab-saved')));
+  await act('tab-saved', 'GC9HJ2J', 'delete', ''); await page.waitForTimeout(200);
+  check('saved: deleted, empty text shown', !rows(sent('tab-saved')).length && !sent('tab-saved').empty.includes('<'));
+  await go('tab-logs'); const waiting = rows(sent('tab-logs')).find((r) => r.id.startsWith('p') || r.id.startsWith('s'));
+  check('logs', !!waiting && sent('tab-logs').sections.length >= 1, JSON.stringify(sent('tab-logs')).slice(0, 300));
+  await page.evaluate(() => DB.queueLog({ wp: 'GC9HJ2J', type: 'note', text: 'Koncept', date: '2026-01-02', draft: true })); await page.waitForTimeout(1200);
+  const draft = rows(sent('tab-logs')).find((r) => r.trailing === 'Koncept');
+  check('logs: a new draft appears by itself', draft && draft.canDelete);
+  page.once('dialog', (d) => d.dismiss()); await act('tab-logs', draft.id, 'delete', ''); await page.waitForTimeout(200);
+  check('logs: deleting asks first', rows(sent('tab-logs')).some((r) => r.id === draft.id));
+  await act('tab-logs', draft.id, 'tap', ''); await page.waitForTimeout(400);
+  check('logs: draft opens with its text', await page.inputValue('#log-text') === 'Koncept'); await page.click('#sheet-close');
+  page.once('dialog', (d) => d.accept()); await act('tab-logs', draft.id, 'delete', ''); await page.waitForTimeout(200);
+  check('logs: deleted', !rows(sent('tab-logs')).some((r) => r.id === draft.id));
+  await go('tab-settings'); await page.waitForTimeout(700); const settings = rows(sent('tab-settings'));
+  check('settings', /tester/.test(settings[0].title) && settings.some((r) => r.id === 'account' && r.title === 'Odhlásit') && settings.find((r) => r.id === 'mapset').options.length === 5
+    && settings.some((r) => r.id === 'btn-osm-dl') && settings.every((r) => r.title), JSON.stringify(settings).slice(0, 900));
+  await act('tab-settings', 'radar-radius', 'change', '500'); await act('tab-settings', 'btn-clear-tiles', 'tap', ''); await page.waitForTimeout(100);
+  check('settings: change and message', await page.evaluate(() => state.radar.radius === 500) && lastUI('uiSay') && lastUI('uiSay').text.length > 3);
+  if (process.env.SCREENS_OUT) fs.writeFileSync(process.env.SCREENS_OUT, JSON.stringify(n.ui.filter((u) => u.name === 'uiScreen').map((u) => u.json)));
+  }
   check('no JS errors', !errors.length, errors.join(' | '));
   await browser.close(); server.close(); process.exit(failed ? 1 : 0);
 })();

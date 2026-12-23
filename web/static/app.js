@@ -493,6 +493,7 @@ async function copyCoords(lat, lon, silent) {
 
 // global, above every sheet/overlay
 function toast(text, ms = 2600) {
+  if (window.GCNative) window.GCNative.ui.say(text, ms);
   let el = $('toast');
   if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
   el.textContent = text;
@@ -831,6 +832,7 @@ function installDoubleTapZoom() {
 }
 
 function showBanner(text, ms) {
+  if (window.GCNative) window.GCNative.ui.say(text, ms);
   const el = $('map-banner');
   el.textContent = text;
   el.classList.remove('hidden');
@@ -1275,6 +1277,7 @@ function renderLiveList() {
 }
 
 function setView(view) {
+  if (view === 'list' && window.GCNative && window.GCNative.ui.present('live')) return;
   state.view = view;
   document.querySelectorAll('#seg-view button').forEach((b) =>
     b.classList.toggle('active', b.dataset.view === view));
@@ -1462,6 +1465,7 @@ function radarCheck() {
     r.alerted.set(nearest.c.wp, now);
     if (window.GCNative) window.GCNative.radar.alerted(nearest.c.wp, now);
     radarBeep();
+    if (window.GCNative) window.GCNative.ui.say(`${nearest.c.name} – ${fmtDist(nearest.d)}`, 15000);      // on another tab
     const el = $('radar-alert');
     el.innerHTML = `<b>${esc(nearest.c.name)}</b>${T('radar_away', Math.round(nearest.d))}`;
     el.classList.remove('hidden');
@@ -2033,8 +2037,12 @@ function openSheet(code, html) {
   $('sheet-code').textContent = code || '';
   $('sheet-content').innerHTML = html;
   $('sheet').classList.remove('hidden');
+  if (window.GCNative) window.GCNative.ui.sheet(true);
 }
-function closeSheet() { $('sheet').classList.add('hidden'); }
+function closeSheet() {
+  $('sheet').classList.add('hidden');
+  if (window.GCNative) window.GCNative.ui.sheet(false);
+}
 
 /* ---------------- bulk area save (c:geo "store offline") ---------------- */
 
@@ -2316,6 +2324,13 @@ async function flushPending() {
 
 const LOG_LABELS = { found_it: 'Found it', didnt_find_it: 'DNF', note: 'Note' };
 
+async function deletePendingLog({ wp, id }) {
+  await DB.deletePending(id);
+  keepUnsent(unsentLogKey(wp, id), null);
+  if (state.draftEdit && state.draftEdit.id === id) state.draftEdit = null;
+  refreshPendingInfo();
+}
+
 async function refreshPendingInfo() {
   const pending = (await DB.pendingLogs()) || [];
   $('pending-info').textContent = pending.length ? T('pending_n', pending.length) : T('no_pending');
@@ -2335,10 +2350,7 @@ async function refreshPendingInfo() {
     btn.onclick = async () => {
       const id = Number(btn.dataset.id);
       const entry = pending.find((p) => p.id === id);
-      await DB.deletePending(id);
-      if (entry) keepUnsent(unsentLogKey(entry.wp, id), null);
-      if (state.draftEdit && state.draftEdit.id === id) state.draftEdit = null;
-      refreshPendingInfo();
+      if (entry) deletePendingLog(entry);
     };
   });
   ul.querySelectorAll('.pl-edit').forEach((btn) => {
@@ -2670,7 +2682,11 @@ function buildFilterUI() {
   $('f-maxd').oninput = (e) => { state.filters.maxD = Number(e.target.value); $('f-maxd-val').textContent = e.target.value; };
   $('f-maxt').oninput = (e) => { state.filters.maxT = Number(e.target.value); $('f-maxt-val').textContent = e.target.value; };
 
-  $('btn-filter').onclick = () => { syncFilterUI(); $('filter').classList.remove('hidden'); };
+  $('btn-filter').onclick = () => {
+    if (window.GCNative && window.GCNative.ui.present('filter')) return;
+    syncFilterUI();
+    $('filter').classList.remove('hidden');
+  };
   const close = () => {
     saveFilters();
     applyFilters();
@@ -2701,6 +2717,7 @@ function initTabs() {
       document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
       btn.classList.add('active');
       $(btn.dataset.tab).classList.add('active');
+      if (window.GCNative) window.GCNative.ui.tabbed(btn.dataset.tab);
       if (btn.dataset.tab === 'tab-saved') refreshSaved();
       if (btn.dataset.tab === 'tab-logs') refreshLogsTab();
       if (btn.dataset.tab === 'tab-settings') { refreshStatus(); refreshPendingInfo(); refreshOsmStatus(); }
@@ -2809,6 +2826,7 @@ async function boot() {
 
   window.addEventListener('online', flushPending);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flushPending(); });
+  if (window.GCNative) window.GCNative.ui.start().catch(() => {});
   flushPending();
   initUpdatePrompt();
 }

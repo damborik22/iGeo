@@ -27,6 +27,22 @@ final class ScreenTests: XCTestCase {
         try await draw("compass", CompassScreen(model: model, texts: texts, isAwake: false) { _, _ in })
     }
 
+    func testListScreens() async throws {
+        let hub = ScreenHub()
+        let rows = """
+        [{"id":"GC1","kind":"item","title":"Keš s hodně dlouhým názvem u starého dubu nad rybníkem","subtitle":"GC1 · D1.5 T2 · small · 3 dny","badge":{"text":"T","color":"#3d9948"},"trailing":"350 m","detail":"SV","canDelete":true},
+         {"id":"p1","kind":"item","title":"Refused log","subtitle":"Nalezeno · 2026-12-23","note":"geocaching.com log nepřijal","badge":{"text":"☺","color":"#f9a825"},"trailing":"Koncept"},
+         {"id":"t","kind":"toggle","title":"Tradiční","value":"1","badge":{"text":"T","color":"#3d9948"}},
+         {"id":"s","kind":"slider","title":"Max obtížnost","value":"3.5","min":1,"max":5,"step":0.5},
+         {"id":"l","kind":"picker","title":"Jazyk","value":"cs","options":[{"value":"cs","label":"Čeština"},{"value":"en","label":"English"}]},
+         {"id":"f","kind":"field","title":"API klíč Mapy.com","value":"abc"},
+         {"id":"x","kind":"text","title":"Přihlášen jako x"},
+         {"id":"b","kind":"button","title":"Smazat mapu","isDanger":true}]
+        """
+        _ = try hub.answer("uiScreen", ["name": "all", "json": "{\"title\":\"Seznam\",\"sections\":[{\"title\":\"Oddíl\",\"footer\":\"Patička\",\"rows\":\(rows)}],\"menu\":[{\"id\":\"m\",\"kind\":\"button\",\"title\":\"M\"}]}"])
+        try await draw("lists", NavigationStack { ScreenView(hub: hub, name: "all") }.tint(.brand))
+    }
+
     func testRadarOnTheLockScreen() async throws {
         try await draw("radar", VStack {
             RadarBanner(state: .init(name: "Keš u starého dubu", distance: "35 m", direction: "JV", isNear: true), isStale: false)

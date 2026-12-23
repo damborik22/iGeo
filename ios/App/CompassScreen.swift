@@ -15,11 +15,6 @@ struct CompassScreen: View {
     @State private var note: String?
     private enum Draft { case none, saved, failed }
 
-    /// The greens of app.css, the lighter one on black.
-    private static let green = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(red: 0.24, green: 0.60, blue: 0.28, alpha: 1) : UIColor(red: 0.18, green: 0.49, blue: 0.20, alpha: 1)
-    })
-
     init(model: CompassModel, texts: [String: String], isAwake: Bool, done: @escaping (String, Bool) -> Void) {
         _model = StateObject(wrappedValue: model)
         self.texts = texts
@@ -95,7 +90,7 @@ struct CompassScreen: View {
         } label: {
             Label(shown, systemImage: "doc.on.doc").font(.subheadline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
         }
-        .tint(Self.green)
+        .tint(Color.brand)
     }
 
     private var rose: some View {
@@ -121,7 +116,7 @@ struct CompassScreen: View {
             .animation(.linear(duration: 0.12), value: model.heading)
             Image(systemName: "location.north.fill")
                 .resizable().scaledToFit().padding(82)
-                .foregroundStyle(isOnTarget ? Self.green : Color.red)
+                .foregroundStyle(isOnTarget ? Color.brand : Color.red)
                 .opacity(model.here == nil ? 0.2 : 1)
                 .rotationEffect(.degrees(model.arrow))
                 .animation(.linear(duration: 0.12), value: model.arrow)
@@ -149,7 +144,7 @@ struct CompassScreen: View {
             } else {
                 Text(text("gps_waiting")).foregroundStyle(.secondary)
             }
-            if let note { Text(note).foregroundStyle(Self.green) }
+            if let note { Text(note).foregroundStyle(Color.brand) }
         }
         .font(.subheadline)
         .multilineTextAlignment(.center)
@@ -172,7 +167,7 @@ struct CompassScreen: View {
             Button { openMapy(route: false) } label: { Text(text("mapy_show")).frame(maxWidth: .infinity) }.buttonStyle(.bordered)
         }
         .controlSize(.large)
-        .tint(Self.green)
+        .tint(Color.brand)
     }
 
     /// Everything else is gone while locked, so a pocket or a wet finger can do nothing.
@@ -183,7 +178,7 @@ struct CompassScreen: View {
             .frame(maxWidth: .infinity)
             .background(alignment: .leading) {
                 GeometryReader { size in
-                    Self.green.frame(width: isHolding ? size.size.width : 0)
+                    Color.brand.frame(width: isHolding ? size.size.width : 0)
                         .animation(isHolding ? .linear(duration: 2) : .linear(duration: 0.2), value: isHolding)
                 }
             }

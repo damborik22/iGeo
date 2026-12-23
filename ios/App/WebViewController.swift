@@ -5,7 +5,15 @@ import WebKit
 final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var webView: WKWebView!
     private var bridge: Bridge!
+    private let hub: ScreenHub
     private static let home = URL(string: "\(LocalFiles.scheme)://localhost/index.html")!
+
+    init(hub: ScreenHub) {
+        self.hub = hub
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
@@ -17,7 +25,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         config.setURLSchemeHandler(LocalFiles(), forURLScheme: LocalFiles.scheme)
         config.mediaTypesRequiringUserActionForPlayback = []
         config.allowsInlineMediaPlayback = true
-        bridge = Bridge(presenter: self)
+        bridge = Bridge(presenter: self, hub: hub)
         config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "native")
 
         webView = WKWebView(frame: view.bounds, configuration: config)
@@ -33,6 +41,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         #endif
         view.addSubview(webView)
         bridge.webView = webView
+        hub.webView = webView
         webView.load(URLRequest(url: Self.home))
     }
 

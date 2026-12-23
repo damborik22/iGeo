@@ -10,15 +10,15 @@ struct IGeoApp: App {
 
     var body: some Scene {
         WindowGroup {
-            WebScreen()
-                .ignoresSafeArea()
+            RootView()
                 .background(Color.black.ignoresSafeArea())
         }
         .backgroundTask(.appRefresh(LogSender.task)) { await LogSender.run() }
     }
 }
 
-private struct WebScreen: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> WebViewController { WebViewController() }
+struct WebScreen: UIViewControllerRepresentable {
+    let hub: ScreenHub
+    func makeUIViewController(context: Context) -> WebViewController { WebViewController(hub: hub) }
     func updateUIViewController(_ controller: WebViewController, context: Context) {}
 }
