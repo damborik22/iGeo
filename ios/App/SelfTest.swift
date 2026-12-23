@@ -23,7 +23,8 @@ enum SelfTest {
         await report("RADAR-ON", webView, """
         ingestCaches([{ wp: 'GCRADAR', name: 'Radar test', type: 'traditional', status: 'enabled', found: false, lat: 50.1, lon: 14.4 }], false);
         await toggleRadar();
-        return JSON.stringify({ on: state.radar.on, banner: document.getElementById('map-banner')?.textContent });
+        const chime = await GCNative.radar.chime().catch((e) => `failed: ${e.message}`);
+        return JSON.stringify({ chime, on: state.radar.on, banner: document.getElementById('map-banner')?.textContent });
         """)
     }
 

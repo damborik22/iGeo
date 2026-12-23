@@ -86,6 +86,7 @@
     watch: (radius, caches) => call('radarWatch', { radius, title: T('radar_near'), caches: caches.map(({ wp, name, lat, lon }) => ({ wp, name, lat, lon })) }),
     stop: () => call('radarStop'),
     alerted: (wp, time) => call('radarAlerted', { wp, time }),
+    chime: () => call('radarChime'),
     askNotifications: () => call('radarAskNotifications'),
     state: () => call('radarState'),
   };

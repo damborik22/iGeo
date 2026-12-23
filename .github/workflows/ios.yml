@@ -59,7 +59,7 @@ jobs:
           offline app.log '"before":false'
           # radar: alert while another app is in front, then hand over and switch off
           wait_for() { for i in $(seq 1 30); do grep -q "$1" app.log && return; sleep 2; done; echo "missing: $1"; tail -40 app.log; exit 1; }
-          wait_for '^RADAR-ON .*"on":true'
+          wait_for '^RADAR-ON {"chime":[tf].*"on":true'
           xcrun simctl launch "$ID" com.apple.Preferences
           sleep 40      # longer than iOS lets an ordinary app keep running
           if grep -q RADAR-ALERT app.log; then echo 'alerted too early'; exit 1; fi

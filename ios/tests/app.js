@@ -177,8 +177,12 @@ function native({ name, args }) {
   await page.evaluate((p) => { GCNative.onRadar({ on: true, alerted: { GCNEAR: Date.now() } }); GCNative.onLocation(p); }, at0);
   check('no second alert after one on the lock screen', await alertShown() === 0);
   await page.evaluate((p) => { GCNative.onRadar({ on: true, alerted: {} }); GCNative.onLocation(p); }, at0); await page.waitForTimeout(100);
+  check('alert on screen chimes', n.radar.filter((r) => r.name === 'radarChime').length === 1);
   check('alert on screen is reported to the app', await alertShown() === 1 && last('radarAlerted').wp === 'GCNEAR' && last('radarAlerted').time > 1e12);
-  await page.click('[data-tab="tab-settings"]'); await page.selectOption('#radar-radius', '1000'); await page.waitForTimeout(100);
+  await page.click('[data-tab="tab-settings"]'); await page.click('#btn-test-sound');
+  await page.waitForTimeout(100);
+  check('test button plays the app\'s chime', last('radarChime') && n.radar.filter((r) => r.name === 'radarChime').length === 2);
+  await page.selectOption('#radar-radius', '1000'); await page.waitForTimeout(100);
   check('1 km can be chosen and reaches the app', last('radarWatch').radius === 1000);
   await page.click('[data-tab="tab-map"]');
   n.radarState = { on: true, alerted: { GCNEAR: Date.now() }, open: 'GC9HJ2J' };
