@@ -10,7 +10,8 @@ final class ScreenHub: ObservableObject {
     static let map = "tab-map"
     @Published private(set) var tabs: [Tab] = []        // empty until the web side is ready
     @Published private(set) var tab = map
-    @Published private(set) var isSheetOpen = false     // a cache or log form of the web view is in front
+    @Published var isCacheOpen = false      // the page of a cache, over everything else
+    @Published var path: [String] = []      // pages opened from it
     @Published private(set) var screens: [String: Screen] = [:]
     @Published private(set) var message: String?
     @Published var presented: Presented?
@@ -24,18 +25,19 @@ final class ScreenHub: ObservableObject {
         case "uiReady":
             tabs = (args["tabs"] as? [[String: String]] ?? []).map { Tab(id: $0["id"] ?? "", title: $0["title"] ?? "") }
             for key in ["done", "close", "remove"] { texts[key] = args[key] as? String }
-            isSheetOpen = false
+            isCacheOpen = false
             presented = nil
             screens = [:]
             return ["tab": tab]
         case "uiTab": tab = args["id"] as? String ?? Self.map
-        case "uiSheet":
-            isSheetOpen = args["open"] as? Bool ?? false
-            if isSheetOpen { presented = nil }
+        case "uiCache":
+            path = []
+            isCacheOpen = args["open"] as? Bool ?? false
+        case "uiPath": path = args["path"] as? [String] ?? []
         case "uiScreen": screens[args["name"] as? String ?? ""] = try Screen(json: args["json"] as? String ?? "")
         case "uiPresent":
             lastPresented = args["name"] as? String ?? ""
-            presented = Presented(id: lastPresented)
+            presented = lastPresented.isEmpty ? nil : Presented(id: lastPresented)
         case "uiSay": say(args["text"] as? String ?? "", for: args["seconds"] as? Double ?? 4)
         default: return nil
         }
@@ -52,6 +54,9 @@ final class ScreenHub: ObservableObject {
         if event == "change" { screens[screen]?.set(row, value) }
         js("GCNative.ui.act(screen, row, event, value).catch(() => {})", ["screen": screen, "row": row, "event": event, "value": value])
     }
+
+    func cacheClosed() { if !isCacheOpen { js("GCNative.ui.cacheClosed()", [:]) } }
+    func pathChanged() { js("GCNative.ui.pathChanged(path)", ["path": path]) }
 
     func dismissed() { js("GCNative.ui.dismissed(name)", ["name": lastPresented]) }
 

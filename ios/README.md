@@ -14,8 +14,10 @@ geocaching.com's own page inside the app.
 | `tests/` | `parity.py` compares `gc.js` with the Python server on recorded pages; `app.js` drives the assembled app; `trouble.js` checks what happens with no signal, lost answers and an expired sign-in (`fake-logs.js` stands in for the Swift log queue); `unit/` tests the log queue, the map download and range reads; `map_fixture.py` makes a tiny made-up map for them |
 
 ## Tabs, lists, settings and filters
-`Screens.swift` draws them natively over the web view, which keeps the map and the cache
-page. What they show comes from `web/ui.js` as plain rows (`ScreenModel.swift`); taps go
+`Screens.swift` draws them natively over the web view, which keeps the map; also the
+cache page and the log form. `app.js` still fills its own cache page, hidden, and the
+native one reads and operates that, so drafts, sending and errors have one set of rules.
+Descriptions are shown by `HTMLView.swift`, a web view of their own without scripts. What they show comes from `web/ui.js` as plain rows (`ScreenModel.swift`); taps go
 back there, so the rules stay in one place. The HTML tabs in `web/static` are for the PC
 version and stay hidden here.
 

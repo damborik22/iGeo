@@ -9,7 +9,11 @@ struct Screen: Decodable, Equatable {
     }
 
     struct Row: Decodable, Equatable, Identifiable {
-        enum Kind: String, Decodable { case item, button, text, toggle, picker, slider, field }
+        enum Kind: String, Decodable {
+            case item, button, text, toggle, picker, slider, field      // lists and settings
+            case header, actions, reveal, link, log                     // cache page
+            case segments, date, editor                                 // log form
+        }
         struct Badge: Decodable, Equatable { var text, color: String }
         struct Option: Decodable, Equatable { var value, label: String }
 
@@ -22,13 +26,16 @@ struct Screen: Decodable, Equatable {
         var value: String?                  // "1" and "0" for a toggle
         var options: [Option]?
         var min, max, step: Double?
-        var isDanger, canDelete: Bool?
+        var isDanger, canDelete, isProminent, isDisabled: Bool?
+        var text: String?                   // of a log, or hidden until tapped (hint)
+        var images: [String]?
     }
 
     var title: String
     var sections: [Section]
     var menu: [Row]?
     var empty: String?
+    var html: String?                       // instead of rows: a cache description
 
     var isEmpty: Bool { sections.allSatisfy(\.rows.isEmpty) }
 

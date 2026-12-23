@@ -20,6 +20,6 @@ csp = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "img-src 'self' https: data: blob:; font-src 'self' https: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'")
 s = s.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n  <meta http-equiv="Content-Security-Policy" content="{csp}">')
 s = re.sub(r'\s*<link rel="manifest"[^>]*>', '', s)
-s = s.replace('</head>', '  <style>.native-ui{--tabbar-h:calc(49px + env(safe-area-inset-bottom))}.native-ui #tabbar{display:none}#nat-key{width:100%;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}</style>\n</head>')
+s = s.replace('</head>', '  <style>.native-ui{--tabbar-h:calc(49px + env(safe-area-inset-bottom))}.native-ui #tabbar,.native-ui #sheet{display:none}#nat-key{width:100%;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}</style>\n</head>')
 open(p, "w", encoding="utf-8").write(s)
 PY

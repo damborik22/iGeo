@@ -43,6 +43,29 @@ final class ScreenTests: XCTestCase {
         try await draw("lists", NavigationStack { ScreenView(hub: hub, name: "all") }.tint(.brand))
     }
 
+    func testCachePage() async throws {
+        let hub = ScreenHub()
+        _ = try hub.answer("uiScreen", ["name": "cache", "json": """
+        {"title":"GC1ABCD","sections":[{"rows":[
+          {"id":"head","kind":"header","title":"Keš s hodně dlouhým názvem u starého dubu nad rybníkem","subtitle":"Tradiční · Založil Autor · 2020-05-01","note":"⚠ deaktivovaná · offline kopie","badge":{"text":"T","color":"#3d9948"},
+           "options":[{"label":"Obtížnost","value":"1.5"},{"label":"Terén","value":"2"},{"label":"Velikost","value":"small"},{"label":"♥","value":"12"},{"label":"☺","value":"345"}]},
+          {"id":"coords","kind":"item","title":"N 50° 05.123' E 014° 25.456'","subtitle":"Klepnutím zkopíruješ","trailing":"350 m","detail":"SV"}]},
+         {"rows":[{"id":"cache-log","kind":"button","title":"Zalogovat keš","isProminent":true},
+          {"id":"go","kind":"actions","title":"","options":[{"value":"compass","label":"Kompas"},{"value":"mapy","label":"Navigovat"},{"value":"mapy-show","label":"Mapy.cz"}]}]},
+         {"rows":[{"id":"hint","kind":"reveal","title":"Nápověda","text":"pod kamenem"},{"id":"cache-desc","kind":"link","title":"Popis"},{"id":"cache-logs","kind":"link","title":"Poslední logy","trailing":"☺ 2026-12-01"}]},
+         {"rows":[{"id":"save","kind":"button","title":"Uložit offline"}]}]}
+        """])
+        try await draw("cache", NavigationStack { ScreenView(hub: hub, name: "cache").navigationBarTitleDisplayMode(.inline) }.tint(.brand))
+        _ = try hub.answer("uiScreen", ["name": "log", "json": """
+        {"title":"Zalogovat keš","sections":[{"title":"Keš u dubu","rows":[
+          {"id":"type","kind":"segments","title":"","value":"note","options":[{"value":"found_it","label":"Nalezeno"},{"value":"didnt_find_it","label":"DNF"},{"value":"note","label":"Poznámka"}]},
+          {"id":"date","kind":"date","title":"Datum","value":"2026-07-01"},{"id":"text","kind":"editor","title":"TFTC!","value":"Díky za keš!"},
+          {"id":"send","kind":"button","title":"Odeslat log","isProminent":true},{"id":"status","kind":"text","title":"Něco se pokazilo","isDanger":true}]},
+          {"rows":[{"id":"l0","kind":"log","title":"Nálezce","subtitle":"Nalezeno · 2026-12-01","badge":{"text":"☺","color":"#3d9948"},"text":"Pěkné místo.\\nDíky!","trailing":"Upravit"}]}]}
+        """])
+        try await draw("log", NavigationStack { ScreenView(hub: hub, name: "log").navigationBarTitleDisplayMode(.inline) }.tint(.brand))
+    }
+
     func testRadarOnTheLockScreen() async throws {
         try await draw("radar", VStack {
             RadarBanner(state: .init(name: "Keš u starého dubu", distance: "35 m", direction: "JV", isNear: true), isStale: false)

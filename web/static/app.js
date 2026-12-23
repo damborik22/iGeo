@@ -1585,7 +1585,12 @@ const ICONS = {
   mapy: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 14.5 9 2.5 2.5 0 0 1 12 11.5z"/></svg>',
 };
 
+function descriptionHTML(d) {
+  return `${d.summaryHtml ? `<p><i>${d.summaryHtml}</i></p>` : ''}${d.descriptionHtml || ''}`;
+}
+
 function renderDetail(d, flags) {
+  state.detail = { d, flags };
   state.detailName = d.name;
   const t = typeInfo(d.type);
   const here = herePos();
@@ -1634,7 +1639,7 @@ function renderDetail(d, flags) {
         <span class="ric">${ICONS.doc}</span><span class="rlabel">${T('description')}</span><span class="chev">›</span>
       </button>
       <div class="rbody hidden" id="body-desc">
-        ${d.summaryHtml ? `<p><i>${d.summaryHtml}</i></p>` : ''}${d.descriptionHtml || `<p class="note">${T('no_desc')}</p>`}
+        ${window.GCNative && window.GCNative.ui.isOn() ? '' : descriptionHTML(d) || `<p class="note">${T('no_desc')}</p>`}
       </div>
       <button class="drow" id="row-logs">
         <span class="ric" style="background:#546e7a">${ICONS.logs}</span>
@@ -2034,6 +2039,7 @@ async function submitLog(wp) {
 }
 
 function openSheet(code, html) {
+  state.detail = null;         // set again by renderDetail
   $('sheet-code').textContent = code || '';
   $('sheet-content').innerHTML = html;
   $('sheet').classList.remove('hidden');

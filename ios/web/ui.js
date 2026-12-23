@@ -2,6 +2,8 @@
  *
  * A screen is { title, sections: [{ title, footer, rows }], menu, refresh, empty }.
  * A row is { id, kind, title, ... }, see `Row` in ScreenModel.swift; values are strings.
+ * app.js still draws the cache page and the log form into its own hidden sheet, and
+ * they are read and operated there: one set of rules for drafts, sending and errors.
  * While a native screen is visible it is rebuilt every second and sent if it changed,
  * so whatever app.js does in the meantime shows up without extra wiring.
  */
@@ -11,8 +13,9 @@ window.GCUI = function createUI(call) {
   let isNative = false;         // false in tests of the web screens
   let tab = 'tab-map';
   let presented = null;         // 'live' or 'filter', shown over the map
-  let sheetOpen = false;        // a cache or log form of the web view is in front
-  let backToList = false;       // the cache in front was opened from the list over the map
+  let cacheOpen = false;        // the page of a cache, or the form to change a sent log
+  let path = [];                // pages opened from it: 'cache-log', 'cache-logs', …
+  let mine = null;              // the user's own logs on that cache: { wp, logs, error }
   const sent = {};
   const ranks = {};
 
@@ -51,7 +54,98 @@ window.GCUI = function createUI(call) {
       subtitle: [label, log.date, (log.text || '').replace(/\s+/g, ' ').slice(0, 80)].filter(Boolean).join(' · '), ...more };
   }
 
+  /* ---- cache page ---- */
+
+  const ENTRY_TYPES = ['found_it', 'didnt_find_it', 'note'];
+  const plain = (id) => { const n = $(id).cloneNode(true); n.querySelectorAll('details').forEach((x) => x.remove()); return n.textContent.trim(); };
+  const isError = (id) => !!$(id).querySelector('details, .error-text');
+
+  // The log form of app.js: `log` for a new one, `edit` for one already sent.
+  function formRows(form, type) {
+    const status = plain(`${form}-status`);
+    const send = $(form === 'log' ? 'log-submit' : 'edit-save');
+    return [
+      { id: 'type', kind: 'segments', title: '', value: type, options: ENTRY_TYPES.map((t) => ({ value: t, label: t === 'didnt_find_it' ? 'DNF' : T(t) })) },
+      { id: 'date', kind: 'date', title: T('date'), value: $(`${form}-date`).value },
+      { id: 'text', kind: 'editor', title: form === 'log' ? 'TFTC!' : '', value: $(`${form}-text`).value },
+      button('send', send.textContent, { isProminent: true, isDisabled: send.disabled }),
+      ...(status ? [{ id: 'status', kind: 'text', title: status, isDanger: isError(`${form}-status`) }] : []),
+    ];
+  }
+  function changeForm(form, id, value) {
+    if (id === 'type') document.querySelector(`.log-form [data-t="${value}"]`).onclick();
+    else {
+      const field = $(`${form}-${id}`);
+      field.value = value;
+      const changed = field.oninput || field.onchange;
+      if (changed) changed({ target: field });
+    }
+  }
+
+  function logEntry(log, id, more) {
+    const { g, c, label } = logInfo(log.type);
+    return { id, kind: 'log', title: log.author || label, subtitle: [log.author && label, log.date].filter(Boolean).join(' · '),
+      badge: { text: g, color: c }, text: htmlToText(log.text || ''), ...(log.images && log.images.length && { images: log.images }), ...more };
+  }
+
+  const point = (p) => gcCoords(p.lat, p.lon);
+
+  function cachePage({ d, flags }) {
+    const t = typeInfo(d.type);
+    const here = d.lat != null && herePos();
+    const link = (id, title, trailing) => ({ id, kind: 'link', title, ...(trailing && { trailing }) });
+    const unfinished = !!savedForm(d.wp);
+    const facts = [[T('difficulty'), d.difficulty], [T('terrain'), d.terrain], [T('size'), d.size], ['♥', d.favorites ?? 0], ['☺', d.logCounts && d.logCounts.found_it]];
+    return { title: d.wp, sections: [
+      { rows: [
+        { id: 'head', kind: 'header', title: d.name || d.wp, badge: { text: d.found ? '☺' : t.glyph, color: d.found ? '#f9a825' : t.color },
+          subtitle: [typeLabel(d.type), d.author && `${T('placed_by')} ${d.author}`, d.hidden].filter(Boolean).join(' · '),
+          note: [d.status && d.status !== 'enabled' && `⚠ ${T(d.status === 'archived' ? 'st_archived' : 'st_disabled')}`, flags.offline && T('offline_copy'), flags.partial && plain('d-updating').replace(/^· /, '')].filter(Boolean).join(' · '),
+          options: facts.filter(([, v]) => v != null && v !== '').map(([label, value]) => ({ label, value: String(value) })) },
+        ...(d.lat != null ? [{ id: 'coords', kind: 'item', title: point(d), subtitle: T('tap_to_copy'),
+          ...(here && { trailing: fmtDist(distanceM(here, d)), detail: T('directions').split(' ')[Math.round(bearingTo(here, d) / 45) % 8] }) }] : []),
+      ] },
+      { rows: [
+        button('cache-log', unfinished ? T('log_unfinished') : T('log_geocache'), { isProminent: true }),
+        ...(d.lat != null ? [{ id: 'go', kind: 'actions', title: '', options: [['compass', T('compass')], ['mapy', T('mapy_go')], ['mapy-show', T('mapy_see')]].map(([value, label]) => ({ value, label })) }] : []),
+      ] },
+      { rows: [
+        ...(d.hint ? [{ id: 'hint', kind: 'reveal', title: T('hint'), text: d.hint }] : []),
+        ...(descriptionHTML(d) ? [link('cache-desc', T('description'))] : [{ id: 'nodesc', kind: 'text', title: T(flags.partial ? 'loading' : 'no_desc') }]),
+        link('cache-logs', T('recent_logs'), d.recentLogs && d.recentLogs.length ? `${logInfo(d.recentLogs[0].type).g} ${d.recentLogs[0].date || ''}` : ''),
+        link('cache-mine', T('my_log')),
+        ...((d.waypoints || []).length ? [link('cache-points', T('waypoints'), String(d.waypoints.length))] : []),
+      ] },
+      { rows: [
+        button('save', flags.saved ? T('remove_offline') : T('save_offline'), { isDanger: !!flags.saved, isDisabled: !!flags.partial && !flags.saved }),
+        button('web', T('open_gc')),
+      ] },
+    ] };
+  }
+
+  // Pages below the cache page show nothing for the moment when another cache is being opened.
+  const page = (title, build) => () => ({ title: T(title), ...(state.detail ? build(state.detail) : { sections: [] }) });
+  const listOr = (rows, empty) => ({ sections: [{ rows }], empty });
+
   const screens = {
+    cache() {
+      const code = $('sheet-code').textContent;
+      if (state.detail) return cachePage(state.detail);
+      if ($('edit-text')) return { title: T('edit_log_title'), sections: [{ title: `${$('sheet-content').querySelector('h2').textContent} · ${code}`, rows: formRows('edit', editType) }] };
+      return { title: code, sections: [], empty: plain('sheet-content') };        // loading, or why it failed
+    },
+    'cache-log': page('log_geocache', ({ d }) => ({ sections: $('log-text') ? [{ title: d.name, rows: formRows('log', logFormType) }] : [] })),
+    'cache-desc': page('description', ({ d }) => ({ sections: [], html: descriptionHTML(d) })),
+    'cache-logs': page('recent_logs', ({ d }) => listOr((d.recentLogs || []).map((l, i) => logEntry(l, `l${i}`)), d.recentLogs ? T('no_logs') : plain('body-logs'))),
+    'cache-mine': page('my_log', ({ d }) => {
+      const known = mine && mine.wp === d.wp ? mine : {};
+      return listOr((known.logs || []).map((l, i) => logEntry({ ...l, author: '' }, `m${i}`, l.ref && { trailing: T('edit') })), known.error || T(known.logs ? 'my_log_none' : 'loading'));
+    }),
+    'cache-points': page('waypoints', ({ d }) => ({ sections: d.waypoints.map((w, i) => ({
+      title: `${w.id} · ${w.type || ''}`, footer: w.note || '',
+      rows: w.location ? [{ id: `copy${i}`, kind: 'item', title: point(w.location), subtitle: T('tap_to_copy') }, button(`go${i}`, T('compass'))] : [{ id: `none${i}`, kind: 'text', title: '—' }],
+    })) })),
+
     live() {
       const here = herePos() || (({ lat, lng }) => ({ lat, lon: lng }))(state.map.getCenter());
       const rows = [...state.cacheData.values()].filter(matchesFilter).map((c) => cacheRow(c, here));
@@ -153,10 +247,12 @@ window.GCUI = function createUI(call) {
     sent[name] = text;
     await call('uiScreen', { name, json: text });
   }
-  const visible = () => presented || (sheetOpen || tab === 'tab-map' ? null : tab);
+  const visible = () => (cacheOpen ? path[path.length - 1] || 'cache' : presented || (tab === 'tab-map' ? null : tab));
   async function update() {
     const name = isNative && visible();
-    if (name) await send(name);
+    if (!name) return;
+    await send(name);
+    if (path.length && cacheOpen) await send('cache');       // seen while swiping back
   }
   const updateSoon = () => update().catch(() => {});
 
@@ -164,7 +260,60 @@ window.GCUI = function createUI(call) {
 
   async function pendingLog(id) { return (await DB.pendingLogs()).find((p) => `p${p.id}` === id); }
 
+  async function openPage(name) {
+    path = [...path, name];
+    delete sent[name];
+    await send(name);
+    await call('uiPath', { path });
+  }
+
+  async function loadMine(wp) {
+    if (mine && mine.wp === wp && mine.logs) return;
+    mine = { wp };
+    try { mine.logs = (await api(`/api/cache/${wp}/mylogs`)).logs || []; } catch (e) { mine.error = friendlyError(e); }
+  }
+
   const actions = {
+    async cache(id, event, value) {
+      if (!state.detail) {
+        if (id === 'send') return press('edit-save');
+        return event === 'change' ? changeForm('edit', id, value) : undefined;
+      }
+      const { d, flags } = state.detail;
+      switch (id) {
+        case 'cache-log':
+          if (!$('log-text')) toggleLogForm(d);
+          return openPage(id);
+        case 'cache-logs':
+          await openPage(id);
+          return $('body-logs').dataset.loaded ? undefined : loadLogs(d, flags);
+        case 'cache-mine':
+          await openPage(id);
+          return loadMine(d.wp);
+        case 'cache-desc': case 'cache-points': return openPage(id);
+        case 'coords': return press('d-coords');
+        case 'go': return press(`d-${value}`);
+        case 'save': return press('d-save');
+        case 'web': return window.open(d.url, '_blank');
+        default: return undefined;
+      }
+    },
+    'cache-log'(id, event, value) {
+      if (id === 'send') return press('log-submit');
+      return event === 'change' ? changeForm('log', id, value) : undefined;
+    },
+    'cache-mine'(id) {
+      const log = mine.logs[Number(id.slice(1))];
+      if (log.ref) openLogEditor({ ...log, name: state.detail.d.name, wp: mine.wp });
+    },
+    'cache-points'(id) {
+      const { d } = state.detail;
+      const w = d.waypoints[Number(id.replace(/\D/g, ''))];
+      if (id.startsWith('copy')) return copyCoords(w.location.lat, w.location.lon);
+      closeSheet();
+      return openCompass({ name: `${d.wp} ${w.id}`, lat: w.location.lat, lon: w.location.lon });
+    },
+
     live: (id) => openDetail(id),
 
     async 'tab-saved'(id, event) {
@@ -218,29 +367,34 @@ window.GCUI = function createUI(call) {
       if (!isNative) return;
       document.documentElement.classList.add('native-ui');
       state.map.invalidateSize();
+      if (!$('sheet').classList.contains('hidden')) this.sheet(true);        // from a tapped notification
       if (answer.tab !== 'tab-map') document.querySelector(`[data-tab="${answer.tab}"]`).click();      // after a reload
     },
     tabbed(id) {
       if (tab !== id) { delete ranks.saved; tab = id; }
       if (isNative) { call('uiTab', { id }).catch(() => {}); updateSoon(); }
     },
+    isOn: () => isNative,
     sheet(open) {
-      if (sheetOpen === open) return;
-      sheetOpen = open;
       if (!isNative) return;
-      if (open) { backToList = presented === 'live'; presented = null; }
-      call('uiSheet', { open }).catch(() => {});
-      updateSoon();
-      if (!open) setTimeout(() => { if (backToList && !sheetOpen) this.present('live', true); backToList = false; }, 50);
+      if (open) { path = []; delete sent.cache; mine = null; }       // also when one page replaces another
+      cacheOpen = open;
+      const form = open && !!state.draftEdit && state.draftEdit.wp === $('sheet-code').textContent;
+      setTimeout(async () => {                      // app.js fills the page right after opening it
+        if (cacheOpen !== open) return;
+        if (open) await send('cache');
+        await call('uiCache', { open });
+        if (form && state.detail && $('log-text')) await openPage('cache-log');
+      }, 0);
     },
     changed: updateSoon,
     // The compass opens next: nothing may be in its way.
-    leave() { backToList = false; },
+    leave() { if (isNative && presented) { presented = null; call('uiPresent', { name: '' }).catch(() => {}); } },
     // Returns whether the app shows it itself.
-    present(name, again) {
+    present(name) {
       if (!isNative) return false;
       presented = name;
-      if (!again) delete ranks.live;
+      delete ranks.live;
       delete sent[name];
       send(name).then(() => call('uiPresent', { name })).catch(() => {});
       return true;
@@ -248,9 +402,15 @@ window.GCUI = function createUI(call) {
     say(text, ms) { if (isNative && visible()) call('uiSay', { text, seconds: (ms || 4000) / 1000 }).catch(() => {}); },
 
     /* called by Swift */
+    cacheClosed() { if (cacheOpen) closeSheet(); },
+    pathChanged(names) { path = names; updateSoon(); },
     dismissed(name) { if (presented === name) presented = null; updateSoon(); },
     async act(name, id, event, value) {
-      try { await actions[name](id, event, value); } finally { delete sent[name]; updateSoon(); }
+      try {
+        const work = actions[name](id, event, value);
+        updateSoon();         // shows that something is going on
+        await work;
+      } finally { delete sent[name]; updateSoon(); }
     },
   };
 };

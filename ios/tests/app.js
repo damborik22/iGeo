@@ -217,12 +217,34 @@ function native({ name, args }) {
   await page.click('[data-view="list"]'); await page.waitForTimeout(300);
   check('list opens natively', lastUI('uiPresent').name_ === 'live' && rows(sent('live')).some((r) => r.id === 'GC9HJ2J' && r.badge.text === '☺') && await page.locator('#live-list').isHidden());
   await act('live', 'GC9HJ2J', 'tap', ''); await page.waitForTimeout(500);
-  check('a tapped cache opens in front', lastUI('uiSheet').open === true && await page.locator('#sheet-code').innerText() === 'GC9HJ2J');
-  await page.evaluate(async () => { await DB.saveCache({ ...(await GCNative.api('/api/cache/GC9HJ2J')), fetchedAt: new Date().toISOString() }); });
-  const lists = () => n.ui.filter((u) => u.name === 'uiPresent' && u.name_ === 'live').length; await page.click('#sheet-close'); await page.waitForTimeout(300);
-  check('closing it brings the list back', lastUI('uiSheet').open === false && lists() === 2, String(lists()));
-  await act('live', 'GC9HJ2J', 'tap', ''); await page.waitForTimeout(500); await page.click('#d-compass'); await page.waitForTimeout(300);
-  check('the compass is not covered by the list', lists() === 2, String(lists()));
+  check('a tapped cache opens over it', lastUI('uiCache').open === true && await page.locator('#sheet').isHidden());
+  const cachePage = sent('cache'); const row = (id) => rows(sent('cache')).find((r) => r.id === id);
+  check('cache page', cachePage.title === 'GC9HJ2J' && rows(cachePage)[0].kind === 'header' && rows(cachePage)[0].options.length >= 4 && /^N 50° /.test(row('coords').title)
+    && row('hint').text.length > 3 && !!row('cache-desc') && row('save').title === 'Uložit offline' && rows(cachePage).every((r) => typeof r.title === 'string'), JSON.stringify(cachePage).slice(0, 1200));
+  await act('cache', 'coords', 'tap', ''); check('coordinates are copied, and it says so', n.calls.includes('copy') && /zkopírov/.test(lastUI('uiSay').text), JSON.stringify(lastUI('uiSay')));
+  await act('cache', 'cache-desc', 'tap', '');
+  check('description page', lastUI('uiPath').path.join() === 'cache-desc' && /červený/.test(sent('cache-desc').html) && !/onerror|<script/.test(sent('cache-desc').html) && await page.locator('#body-desc img').count() === 0);
+  await page.evaluate(() => GCNative.ui.pathChanged([])); await act('cache', 'cache-logs', 'tap', ''); await page.waitForTimeout(200);
+  check('logs page', rows(sent('cache-logs')).length > 2 && rows(sent('cache-logs')).every((r) => r.kind === 'log' && r.badge), JSON.stringify(sent('cache-logs')).slice(0, 300));
+  await page.evaluate(() => GCNative.ui.pathChanged([])); await act('cache', 'cache-mine', 'tap', ''); await page.waitForTimeout(200);
+  check('my logs page', rows(sent('cache-mine')).length > 0, JSON.stringify(sent('cache-mine')).slice(0, 300));
+  if (rows(sent('cache-mine')).some((r) => r.trailing)) {
+    await act('cache-mine', rows(sent('cache-mine')).find((r) => r.trailing).id, 'tap', ''); await page.waitForTimeout(200);
+    check('a sent log opens for changes', row('text').kind === 'editor' && row('text').value.length > 0 && row('send').title === 'Uložit změny');
+    await act('cache', 'text', 'change', 'Nový text'); await act('cache', 'send', 'tap', ''); await page.waitForTimeout(400);
+    check('... and is saved', /updateGeocacheLog/.test(n.posts[n.posts.length - 1].url) && JSON.parse(n.posts[n.posts.length - 1].body)[0].body.logText === 'Nový text' && /uloženy/.test(row('status').title), JSON.stringify(row('status')));
+  }
+  await page.evaluate(() => GCNative.ui.cacheClosed()); await page.waitForTimeout(100); await act('live', 'GC9HJ2J', 'tap', ''); await page.waitForTimeout(500);
+  const field = (id) => rows(sent('cache-log')).find((r) => r.id === id); const posts = n.posts.length;
+  await act('cache', 'cache-log', 'tap', ''); await act('cache-log', 'type', 'change', 'note'); await act('cache-log', 'date', 'change', '2026-07-01'); await act('cache-log', 'text', 'change', 'Nativní log');
+  check('log form', lastUI('uiPath').path.join() === 'cache-log' && field('type').value === 'note' && field('date').value === '2026-07-01' && field('text').value === 'Nativní log', JSON.stringify(sent('cache-log')));
+  await page.evaluate(() => GCNative.ui.cacheClosed()); await page.waitForTimeout(100); await act('live', 'GC9HJ2J', 'tap', ''); await page.waitForTimeout(500);
+  check('half-written log is offered again', row('cache-log').title === 'Dokončit log'); await act('cache', 'cache-log', 'tap', '');
+  await act('cache-log', 'send', 'tap', ''); await page.waitForTimeout(500);
+  check('log is sent and the form empty', n.posts.length === posts + 1 && field('text').value === '' && /odeslán/.test(field('status').title) && !field('status').isDanger, JSON.stringify(sent('cache-log')));
+  await act('cache', 'save', 'tap', ''); await page.waitForTimeout(1200); check('saved for offline', row('save').title === 'Odebrat offline kopii' || row('save').isDanger, JSON.stringify(row('save')));
+  await act('cache', 'go', 'tap', 'compass'); await page.waitForTimeout(400);
+  check('compass closes the page and the list', lastUI('uiCache').open === false && lastUI('uiPresent').name_ === '' && n.compass.wp === 'GC9HJ2J');
   await page.click('#btn-filter'); await page.waitForTimeout(300); await act('filter', 'maxD', 'change', '3.5'); await act('filter', 'type-mystery', 'change', '1'); await page.waitForTimeout(100);
   check('filters', lastUI('uiPresent').name_ === 'filter' && rows(sent('filter')).find((r) => r.id === 'maxD').value === '3.5' && await page.evaluate(() => state.filters.maxD === 3.5 && state.filters.types.includes('mystery')));
   await act('filter', 'all', 'tap', ''); await page.evaluate(() => GCNative.ui.dismissed('filter'));
@@ -238,7 +260,7 @@ function native({ name, args }) {
   page.once('dialog', (d) => d.dismiss()); await act('tab-logs', draft.id, 'delete', ''); await page.waitForTimeout(200);
   check('logs: deleting asks first', rows(sent('tab-logs')).some((r) => r.id === draft.id));
   await act('tab-logs', draft.id, 'tap', ''); await page.waitForTimeout(400);
-  check('logs: draft opens with its text', await page.inputValue('#log-text') === 'Koncept'); await page.click('#sheet-close');
+  check('logs: draft opens with its text', lastUI('uiPath').path.join() === 'cache-log' && field('text').value === 'Koncept', JSON.stringify(sent('cache-log'))); await page.evaluate(() => GCNative.ui.cacheClosed());
   page.once('dialog', (d) => d.accept()); await act('tab-logs', draft.id, 'delete', ''); await page.waitForTimeout(200);
   check('logs: deleted', !rows(sent('tab-logs')).some((r) => r.id === draft.id));
   await go('tab-settings'); await page.waitForTimeout(700); const settings = rows(sent('tab-settings'));

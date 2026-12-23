@@ -215,6 +215,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
 
     /// Shows the compass and answers when it is closed.
     private func compass(_ args: [String: Any]) async throws -> [String: Any] {
+        // The cache page it was opened from may still be closing.
+        for _ in 0..<30 where presenter?.presentedViewController != nil { try await Task.sleep(for: .milliseconds(100)) }
         guard let presenter, presenter.presentedViewController == nil, let name = args["name"] as? String,
               let lat = args["lat"] as? Double, let lon = args["lon"] as? Double else { throw BridgeError.unavailable }
         let model = CompassModel(target: .init(wp: args["wp"] as? String, name: name, point: .init(lat: lat, lon: lon)))
