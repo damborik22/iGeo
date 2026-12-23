@@ -46,6 +46,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == LocalFiles.scheme,
+              message.frameInfo.securityOrigin.host == "localhost",
               let body = message.body as? [String: Any], let name = body["name"] as? String else {
             return replyHandler(nil, "refused")
         }

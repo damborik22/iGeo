@@ -30,7 +30,10 @@ const pick = (kind, file) => cases.find((c) => c.kind === kind && c.file.startsW
 const search = JSON.parse(cases.filter((c) => c.kind === 'search').map((c) => c.body).sort((a, b) => b.length - a.length)[0]);
 const at = search.results.find((r) => r.postedCoordinates && r.geocacheType === 2 && !r.userFound);
 search.results = [at]; search.total = 1; at.code = 'GC9HJ2J';
-const evil = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script><a href="javascript:window.pwned=1">x</a>';
+const evil = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script><a href="javascript:window.pwned=1">x</a>'
+  + '<noscript><p title="</noscript><img src=x onerror=window.pwned=1>"></p></noscript><xmp><img src=x onerror=window.pwned=1></xmp>'
+  + '<div id="map" name="x" class="fab" style="p\\6fsition:fixed;inset:0;z-index:9999;color:red">červený</div><form action="https://x.example"><b>text ve formuláři</b><input></form>'
+  + '<map name="m"><area href="https://x.example"></map><a href="/geocache/GC1">odkaz</a><!-- x -->';
 const detail = pick('detail', 'cache_hint_lazy_loading').replace(/(id="ctl00_ContentBody_LongDescription"[^>]*>)/, `$1${evil}`);
 
 const n = { ui: [], nativeUI: false, mode: 'ok', calls: [], posts: [], radar: [], radarState: { on: false, alerted: {} }, notify: true, offline: { state: 'idle' } };
@@ -92,6 +95,11 @@ function native({ name, args }) {
   await page.click('#row-desc'); await page.waitForTimeout(300);
   check('hostile description is inert', await page.evaluate(() => window.pwned === undefined
     && !document.querySelector('#body-desc script, #body-desc [onerror], #body-desc a[href^="javascript"]')));
+  check('... keeps its text and links, but cannot cover the app', await page.evaluate(() => {
+    const body = document.getElementById('body-desc'); const red = [...body.querySelectorAll('div')].find((x) => x.textContent === 'červený');
+    return red && red.style.color === 'red' && getComputedStyle(red).position === 'static' && !red.id && !red.className && /text ve formuláři/.test(body.textContent)
+      && !body.querySelector('form, input, noscript, xmp, map, area, [name], [id]') && !!body.querySelector('a[href="https://www.geocaching.com/geocache/GC1"]');
+  }), await page.evaluate(() => document.getElementById('body-desc').innerHTML.slice(0, 600)));
   await page.click('#row-desc'); await page.click('#row-logs'); await page.waitForTimeout(700);
   check('recent logs', await page.locator('#body-logs .log-entry').count() > 0);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });

@@ -48,7 +48,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     // Our own pages stay in the app; everything else opens in Safari or its app.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url, url.scheme != LocalFiles.scheme else { return decisionHandler(.allow) }
+        guard let url = action.request.url, url.scheme != LocalFiles.scheme || url.host != "localhost" else { return decisionHandler(.allow) }
         decisionHandler(.cancel)
         if action.targetFrame?.isMainFrame != false { openExternally(url) }
     }

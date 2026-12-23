@@ -93,19 +93,30 @@
 
   function parseDoc(html) { return new DOMParser().parseFromString(html, 'text/html'); }
 
-  // Descriptions are written by strangers: keep formatting, drop anything active.
+  // Descriptions are written by strangers: only what formats text is kept.
+  const words = (s) => new Set(s.split(' '));
+  const KEEP_TAGS = words('a abbr b big blockquote br caption center code col colgroup dd del div dl dt em figcaption figure font h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p pre q s small span strike strong sub sup table tbody td tfoot th thead tr tt u ul');
+  const DROP_TAGS = words('script style iframe object embed svg math template noscript noembed noframes xmp plaintext listing textarea select frame frameset audio video canvas title head');
+  const KEEP_ATTRIBUTES = words('href src alt title width height align valign color face size border cellpadding cellspacing colspan rowspan bgcolor start type dir lang');
+  const KEEP_STYLES = ['color', 'background-color', 'text-align', 'font-weight', 'font-style', 'text-decoration-line', 'font-size', 'width', 'height'];
   function sanitize(el) {
-    el.querySelectorAll('script,style,iframe,object,embed,form,input,button,link,meta,base,svg,math,template')
-      .forEach((n) => n.remove());
-    [el, ...el.querySelectorAll('*')].forEach((n) => [...n.attributes].forEach((a) => {
-      const name = a.name.toLowerCase();
-      const bad = name.startsWith('on') || name === 'srcdoc' || name === 'id' || name === 'class'
-        || (/^(href|src|action|formaction|background|poster|xlink:href)$/.test(name) && !/^\s*(https?:|mailto:|\/|#)/i.test(a.value))
-        || (name === 'style' && /url\(|position|expression|z-index/i.test(a.value));
-      if (bad) n.removeAttribute(a.name);
-    }));
-    el.querySelectorAll('[src^="/"]').forEach((n) => n.setAttribute('src', BASE + n.getAttribute('src')));
-    el.querySelectorAll('a[href]').forEach((n) => { n.setAttribute('target', '_blank'); n.setAttribute('rel', 'noopener'); });
+    const comments = el.ownerDocument.createTreeWalker(el, 128 /* comments */);
+    const drop = []; while (comments.nextNode()) drop.push(comments.currentNode);
+    drop.forEach((n) => n.remove());
+    for (const n of el.querySelectorAll('*')) {
+      const tag = n.localName;
+      if (DROP_TAGS.has(tag)) { n.remove(); continue; }
+      if (!KEEP_TAGS.has(tag)) { n.replaceWith(...n.childNodes); continue; }
+      // Read back from the parsed style, so escapes cannot hide anything.
+      const styles = n.style ? KEEP_STYLES.map((k) => [k, n.style.getPropertyValue(k)]).filter(([, v]) => v && !/url|\(\s*attr|var\(/i.test(v)) : [];
+      for (const { name, value } of [...n.attributes]) {
+        const isLink = name === 'href' || name === 'src';
+        if (!KEEP_ATTRIBUTES.has(name) || (isLink && !/^\s*(https?:|mailto:|\/|#)/i.test(value))) n.removeAttribute(name);
+        else if (isLink && /^\s*\//.test(value)) n.setAttribute(name, new URL(value.trim(), BASE).href);
+      }
+      if (styles.length) n.setAttribute('style', styles.map(([k, v]) => `${k}: ${v}`).join('; '));
+      if (tag === 'a') { n.setAttribute('target', '_blank'); n.setAttribute('rel', 'noopener'); }
+    }
     return el.innerHTML.trim();
   }
 
