@@ -47,14 +47,15 @@ jobs:
           MAP_URL=http://127.0.0.1:8791/
           python3 tests/map_fixture.py "$RUNNER_TEMP/map" 8791 & FIXTURE=$!
           SIMCTL_CHILD_SELFTEST=1 SIMCTL_CHILD_OFFLINE_MAP_URL=$MAP_URL xcrun simctl launch --console-pty "$ID" cz.damborik.igeo > app.log 2>&1 &
-          for i in $(seq 1 24); do sleep 5; grep -q SELFTEST app.log && break; done
+          for i in $(seq 1 48); do sleep 5; grep -q SELFTEST app.log && break; done
           xcrun simctl io "$ID" screenshot screen.png
           grep SELFTEST app.log || { tail -40 app.log; exit 1; }
           grep -q '"map":true' app.log && grep -q '"native":true' app.log && grep -q '"db":true' app.log && grep -q '"csp":"on"' app.log
           # the offline map: downloaded with the button, read by ranges, drawn
-          offline() { grep OFFLINEMAP "$1"; for want in '"stored":true' '"range":"206 bytes 0-6/[0-9]* PMTiles"' '"drawn":true' '"credit":true' '"pin":true' '"card":true' "$2"; do
+          offline() { grep OFFLINEMAP "$1"; for want in '"stored":true' '"range":"206 bytes 0-6/[0-9]* PMTiles"' '"drawn":true' '"credit":true' '"pin":true' '"card":true' '"group":true' "$2"; do
             grep OFFLINEMAP "$1" | grep -q "$want" || { echo "missing: $want"; return 1; }; done; }
-          offline app.log '"before":false'
+          # a wrong map fails the check only at the end: a Mac is hard to get, so see the rest too
+          MAP=ok; offline app.log '"before":false' || MAP=wrong
           # radar: alert while another app is in front, then hand over and switch off
           wait_for() { for i in $(seq 1 30); do grep -q "$1" app.log && return; sleep 2; done; echo "missing: $1"; tail -40 app.log; exit 1; }
           wait_for '^RADAR-ON {"chime":[tf].*"on":true'
@@ -73,11 +74,13 @@ jobs:
           # the offline map once more after a restart, with nothing left to download from
           kill $FIXTURE; xcrun simctl terminate "$ID" cz.damborik.igeo || true
           SIMCTL_CHILD_SELFTEST=1 SIMCTL_CHILD_OFFLINE_MAP_URL=$MAP_URL xcrun simctl launch --console-pty "$ID" cz.damborik.igeo > offline.log 2>&1 &
-          for i in $(seq 1 24); do sleep 5; grep -q SELFTEST offline.log && break; done
+          for i in $(seq 1 48); do sleep 5; grep -q SELFTEST offline.log && break; done
           xcrun simctl io "$ID" screenshot offline.png
-          offline offline.log '"before":true'
-          python3 tests/water.py offline.png
+          offline offline.log '"before":true' || MAP=wrong
+          python3 tests/water.py offline.png || MAP=wrong
+          [ $MAP = ok ]
       - name: Unit tests
+        if: success() || (failure() && env.ID)
         working-directory: ios
         run: |
           # After the long run above the test runner did not get a connection; a fresh start helps.

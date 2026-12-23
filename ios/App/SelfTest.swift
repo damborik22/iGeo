@@ -47,14 +47,17 @@ enum SelfTest {
           document.querySelector('[data-tab="tab-map"]').click();
           $('mapset').value = 'osm'; $('mapset').onchange({ target: $('mapset') });
           const probe = (args = {}) => window.webkit.messageHandlers.native.postMessage({ name: 'mapProbe', args });
-          const until = async (ok) => { let now; for (let i = 0; i < 80; i++) { now = await probe(); if (ok(now)) return true; await new Promise((r) => setTimeout(r, 500)); } out.probe = now; return false; };
+          const until = async (ok) => { let now; for (let i = 0; i < 120; i++) { now = await probe(); if (ok(now)) return true; await new Promise((r) => setTimeout(r, 500)); } out.probe = now; return false; };
           out.drawn = await until((now) => now.water > 0);
           out.credit = /OpenStreetMap/.test((await probe()).credits);
           const center = state.map.getCenter();
           ingestCaches([{ wp: 'GCPIN', name: 'Pin test', type: 'mystery', status: 'enabled', found: false, lat: center.lat, lon: center.lng, difficulty: 2, terrain: 1.5, size: 'small' }], false);
           out.pin = await until((now) => now.pins > 0);
-          await probe({ tap: true });
-          out.card = await until((now) => now.card === 'GCPIN');
+          if (out.pin) { await probe({ tap: true }); out.card = await until((now) => now.card === 'GCPIN'); }
+          // a group of two, beside it: its picture is made when MapLibre asks for it
+          ingestCaches([1, 2].map((i) => ({ wp: `GCGROUP${i}`, name: 'Group test', type: 'traditional', status: 'enabled', found: false, lat: center.lat + 0.006, lon: center.lng + i / 1e5 })), false);
+          out.group = await until((now) => now.clusters > 0);
+          out.last = await probe();
         } catch (e) { out.error = String(e); }
         return JSON.stringify(out);
         """

@@ -20,6 +20,9 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
     private var shapes: [String: MLNShape] = [:]            // by source, to fill in after every change of style
     private var selected = ""
     private var reported = ""
+    #if DEBUG
+    private var notes: [String] = []                        // for SelfTest: what went wrong, and the pictures asked for
+    #endif
 
     private static var assets: URL { Bundle.main.bundleURL.appendingPathComponent("map", isDirectory: true) }
 
@@ -28,6 +31,14 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
 
     private func makeView() -> MLNMapView {
         TileProtocol.install()
+        #if DEBUG
+        if SelfTest.isOn {
+            MLNLoggingConfiguration.shared.loggingLevel = .warning
+            MLNLoggingConfiguration.shared.handler = { _, _, _, message in
+                Task { @MainActor [weak self] in self?.note(message) }
+            }
+        }
+        #endif
         // Tiles are kept by TileStore already.
         MLNOfflineStorage.shared.setMaximumAmbientCacheSize(0) { _ in }
         let map = MLNMapView(frame: UIScreen.main.bounds, styleJSON: #"{"version":8,"sources":{},"layers":[]}"#)      // or it loads a demo map
@@ -109,13 +120,25 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
     }
 
     private func setShape(_ source: String, _ args: [String: Any]) throws {
-        shapes[source] = try MLNShape(data: Data((args["json"] as? String ?? "").utf8), encoding: String.Encoding.utf8.rawValue)
+        do {
+            shapes[source] = try MLNShape(data: Data((args["json"] as? String ?? "").utf8), encoding: String.Encoding.utf8.rawValue)
+        } catch {
+            #if DEBUG
+            note("\(source): \(error)")
+            #endif
+            throw error
+        }
         fill(source)
     }
 
     private func fill(_ source: String) {
-        guard isStyleReady, let shape = shapes[source] else { return }
-        (view.style?.source(withIdentifier: source) as? MLNShapeSource)?.shape = shape
+        guard isStyleReady, let style = view.style, let shape = shapes[source] else { return }
+        // Pictures given beforehand are drawn at once; asked for by MapLibre, they come only after the icons of the map.
+        let features = (shape as? MLNShapeCollectionFeature)?.shapes ?? []
+        for name in Set(features.compactMap { $0.attribute(forKey: "icon") as? String }) where style.image(forName: name) == nil {
+            if let image = PinPicture.image(named: name) { style.setImage(image, forName: name) }
+        }
+        (style.source(withIdentifier: source) as? MLNShapeSource)?.shape = shape
     }
 
     private func select(_ wp: String) {
@@ -174,7 +197,13 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
         showSelected()
     }
 
-    func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? { PinPicture.image(named: imageName) }
+    func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? {
+        let image = PinPicture.image(named: imageName)
+        #if DEBUG
+        note("picture \(imageName) \(image?.size ?? .zero)")
+        #endif
+        return image
+    }
 
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { report() }
 
@@ -212,7 +241,16 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
             let tip = view.convert(view.centerCoordinate, toPointTo: view)
             tap(CGPoint(x: tip.x, y: tip.y - 20))
         }
-        return ["water": count("water"), "pins": count("pins"), "card": screen?.card?.id ?? "", "credits": credits.map(\.title).joined(separator: " ")]
+        let source = view.style?.source(withIdentifier: MapStyle.pins) as? MLNShapeSource
+        return ["water": count("water"), "pins": count("pins"), "card": screen?.card?.id ?? "", "credits": credits.map(\.title).joined(separator: " "),
+                // only to read when something is missing
+                "clusters": count("clusters"), "all": view.visibleFeatures(in: view.bounds).count, "ready": isStyleReady,
+                "shape": (shapes[MapStyle.pins] as? MLNShapeCollection)?.shapes.count ?? -1, "source": source?.features(matching: nil).count ?? -1,
+                "at": "\(view.centerCoordinate.latitude) \(view.centerCoordinate.longitude) \(view.zoomLevel)", "size": "\(view.bounds.size)", "notes": notes]
+    }
+
+    private func note(_ text: String) {
+        if notes.count < 30, !notes.contains(text) { notes.append(text) }
     }
     #endif
 }
