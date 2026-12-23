@@ -2,7 +2,11 @@ name: iPhone app
 
 # Every change: compile and run it in a simulator.
 # On master, once the Apple secrets exist: also upload to TestFlight.
+# Monthly: upload a fresh build, because TestFlight builds expire after 90 days.
+# (Keep the renewal in this file: build numbers come from its run counter.)
 on:
+  schedule:
+    - cron: "23 5 3 * *" # 3rd of each month, 05:23 UTC
   workflow_dispatch:
   push:
     paths: ["ios/**", "web/static/**", ".github/workflows/ios.yml"]
@@ -11,7 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  # a push must not cancel a renewal that is under way
+  group: ios-${{ github.ref }}${{ github.event_name == 'schedule' && '-renewal' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -62,6 +67,7 @@ jobs:
         run: |
           if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] && [ -n "$APPLE_TEAM_ID" ]; then
             echo "yes=1" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then echo "::error::Apple secrets are missing - cannot renew"; exit 1
           else echo "::notice::Apple secrets not set yet - skipping TestFlight upload"; fi
       - name: Check the secrets' format
         if: steps.ready.outputs.yes
@@ -96,3 +102,47 @@ jobs:
           PLIST
           xcodebuild -exportArchive -archivePath build/iGeo.xcarchive -exportPath build/out -exportOptionsPlist build/export.plist \
             -allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+  # Note each renewal in the repository. GitHub switches off schedules in public
+  # repositories after 60 days without activity; this monthly commit keeps it active.
+  record:
+    needs: testflight
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}" }
+      - run: |
+          echo "Build $GITHUB_RUN_NUMBER, uploaded $(date -u +%F) from commit $GITHUB_SHA" > ios/last-renewal.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ios/last-renewal.txt
+          git commit -m "ios: TestFlight renewal, build $GITHUB_RUN_NUMBER"
+          for i in 1 2 3; do git push && exit 0; sleep 5; git pull --rebase; done
+          exit 1
+
+  # A renewal that did not finish opens an issue assigned to the owner (GitHub e-mails it).
+  alert:
+    needs: [check, testflight, record]
+    if: always() && github.event_name == 'schedule' && needs.record.result != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: TestFlight renewal failed
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RESULTS: "check: ${{ needs.check.result }}, upload: ${{ needs.testflight.result }}, record: ${{ needs.record.result }}"
+    steps:
+      - run: |
+          BODY="The monthly iGeo renewal did not finish ($RESULTS). Details: $RUN
+
+          The build on your iPhone works until 90 days after its upload. To try again: Actions > iPhone app > Run workflow, on master. Otherwise the next automatic try is next month."
+          N=$(gh issue list --state open --limit 200 --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
+          if [ -n "$N" ]; then gh issue comment "$N" --body "$BODY"
+          else gh issue create --title "$TITLE" --body "$BODY" --assignee "$GITHUB_REPOSITORY_OWNER"; fi

@@ -23,4 +23,20 @@ repository secrets exist (Settings › Secrets and variables › Actions):
 | `ASC_ISSUER_ID` | Issuer ID shown above the list of keys |
 | `ASC_KEY_P8` | full text of the downloaded `AuthKey_….p8` file |
 
-The bundle ID is `cz.damborik.igeo`. TestFlight builds expire after 90 days.
+The bundle ID is `cz.damborik.igeo`.
+
+### Renewal
+
+TestFlight builds expire after 90 days, so the same workflow uploads a fresh
+build on the 3rd of every month, after the simulator check. If one month
+fails, the next still comes about 30 days before the old build expires.
+
+- **If it fails**, GitHub opens an issue called "TestFlight renewal failed",
+  assigned to the repository owner. Fix the cause, then use Actions › iPhone app ›
+  Run workflow on `master`.
+- **Staying switched on:** GitHub stops schedules in public repositories after
+  60 days without activity. Each renewal commits `last-renewal.txt` to count
+  as activity (GitHub does not define the term exactly). If renewals fail for two months and nothing else is pushed, GitHub
+  may switch the schedule off: press Enable workflow on the same page.
+- **Still manual:** renewing the Apple Developer membership, accepting new Apple
+  agreements, and replacing the API key if it is revoked.
