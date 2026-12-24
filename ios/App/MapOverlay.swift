@@ -105,11 +105,10 @@ struct MapOverlay: View {
 
     private func buttons(_ screen: MapScreen) -> some View {
         VStack(spacing: 10) {
-            Menu {
-                Toggle(screen.texts.live, systemImage: "dot.radiowaves.left.and.right", isOn: Binding(get: { screen.isLive }, set: { _ in map.act("live") }))
-                Button(screen.texts.save, systemImage: "square.and.arrow.down") { map.act("save") }
-            } label: { round("ellipsis") }
-                .accessibilityLabel(screen.texts.more)
+            // always in sight: switching this off saves requests to geocaching.com
+            Button { map.act("live") } label: { round("antenna.radiowaves.left.and.right" + (screen.isLive ? "" : ".slash"), isOn: screen.isLive) }
+                .accessibilityLabel(screen.texts.live).accessibilityAddTraits(screen.isLive ? .isSelected : [])
+            Button { map.act("save") } label: { round("square.and.arrow.down") }.accessibilityLabel(screen.texts.save)
             Button { map.act("radar") } label: { round("sensor.tag.radiowaves.forward", isOn: screen.isRadarOn) }
                 .accessibilityLabel(screen.texts.radar).accessibilityAddTraits(screen.isRadarOn ? .isSelected : [])
             Button { map.act("nearest") } label: { round("flag.fill") }.accessibilityLabel(screen.texts.nearest)

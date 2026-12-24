@@ -142,7 +142,7 @@ window.GCUI = function createUI(call) {
 
   const screens = {
     map: () => ({
-      texts: { search: T('search_ph'), clear: T('map_clear'), list: T('seg_list'), filters: T('filters'), more: T('map_more'), locate: T('map_locate'),
+      texts: { search: T('search_ph'), clear: T('map_clear'), list: T('seg_list'), filters: T('filters'), locate: T('map_locate'),
         nearest: T('map_nearest'), radar: 'Radar', live: T('map_live'), save: T('map_save'), close: T('close') },
       filterCount: activeFilterCount(),
       isRadarOn: state.radar.on, isLive: state.live, isFollowing: !!state.follow,
