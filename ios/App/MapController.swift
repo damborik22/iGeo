@@ -21,6 +21,7 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
     private var selected = ""
     private var reported = ""
     #if DEBUG
+    private var lastProbe = ""
     private var notes: [String] = []                        // for SelfTest: what went wrong, and the pictures asked for
     #endif
 
@@ -252,6 +253,8 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
             found["at"] = "\(view.centerCoordinate.latitude) \(view.centerCoordinate.longitude) \(view.zoomLevel) \(view.bounds.size)"
             found["notes"] = notes
         }
+        let line = "\(found["water"]!) \(found["pins"]!) \(found["clusters"]!) \(found["card"]!) notes: \(notes.count)"
+        if line != lastProbe { lastProbe = line; print("MAPPROBE", Date().formatted(date: .omitted, time: .standard), line, notes.last ?? ""); fflush(stdout) }
         return found
     }
 

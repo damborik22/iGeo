@@ -38,6 +38,8 @@ jobs:
           # A simulator that hangs must not take the whole job, and its log, with it.
           within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           sim() { within 120 xcrun simctl "$@"; }
+          sh tests/watch.sh "$PWD/watch.log" & WATCH=$!
+          trap 'set +e; kill $WATCH; cat watch.log; grep MAPPROBE app.log | tail -40' EXIT
           ID=$(xcrun simctl list devices available -j | python3 -c "
           import json,sys
           d=[x for v in json.load(sys.stdin)['devices'].values() for x in v if x['name'].startswith('iPhone')]
@@ -88,6 +90,8 @@ jobs:
         timeout-minutes: 23
         working-directory: ios
         run: |
+          sh tests/watch.sh "$PWD/watch-tests.log" & WATCH=$!
+          trap 'set +e; kill $WATCH; cat watch-tests.log' EXIT
           # After the long run above the test runner did not get a connection; a fresh start helps.
           within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           within 60 xcrun simctl shutdown "$ID" || true; within 60 xcrun simctl boot "$ID"; within 300 xcrun simctl bootstatus "$ID" -b > /dev/null
