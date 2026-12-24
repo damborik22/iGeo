@@ -82,16 +82,22 @@ actor TileStore {
     }
 
     func tile(_ url: URL) async -> Data? {
+        let (status, data) = await answer(url)
+        return status == 200 ? data : nil
+    }
+
+    /// status nil: no connection.
+    func answer(_ url: URL) async -> (status: Int?, data: Data) {
         // The key is not part of the name, so changing it keeps stored tiles.
         let name = SHA256.hash(data: Data("\(url.host ?? "")\(url.path)".utf8)).map { String(format: "%02x", $0) }.joined()
         let file = folder.appendingPathComponent(name)
-        if let data = try? Data(contentsOf: file) { return data }
-        guard let (data, response) = try? await session.data(from: url),
-              (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { return nil }
+        if let data = try? Data(contentsOf: file) { return (200, data) }
+        guard let (data, response) = try? await session.data(from: url), let status = (response as? HTTPURLResponse)?.statusCode else { return (nil, Data()) }
+        guard status == 200, !data.isEmpty else { return (status == 200 ? 404 : status, Data()) }
         try? data.write(to: file, options: .atomic)
         writes += 1
         if writes % 500 == 0 { trim() }
-        return data
+        return (200, data)
     }
 
     func clear() {

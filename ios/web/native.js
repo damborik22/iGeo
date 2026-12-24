@@ -83,12 +83,86 @@
   /* ---- radar with the phone locked (Radar.swift) ---- */
 
   const radar = {
-    watch: (radius, caches) => call('radarWatch', { radius, title: T('radar_near'), caches: caches.map(({ wp, name, lat, lon }) => ({ wp, name, lat, lon })) }),
+    watch: (radius, caches) => call('radarWatch', { radius, title: T('radar_near'), directions: T('directions').split(' '), caches: caches.map(({ wp, name, lat, lon }) => ({ wp, name, lat, lon })) }),
     stop: () => call('radarStop'),
     alerted: (wp, time) => call('radarAlerted', { wp, time }),
+    chime: () => call('radarChime'),
     askNotifications: () => call('radarAskNotifications'),
     state: () => call('radarState'),
   };
+
+  /* ---- logs: kept and sent by LogQueue.swift, also with the app in the background ---- */
+
+  const KEPT = ['myLogs', 'localFinds', 'unsentTexts'];
+  const stored = (name) => { try { return JSON.parse(localStorage.getItem(name)) || {}; } catch { return {}; } };
+  const logEntry = ({ wp, type, text, date, draft }) => ({ id: 0, wp, type, text: text || '', date: date || '', draft: !!draft });
+  const failure = ({ code, status, message, retryAfter }) => Object.assign(new Error(message), { code, status, retryAfter });
+  const reason = (e) => (e.errorCode ? friendlyError({ code: e.errorCode, status: 422, message: e.errorText }) : e.errorText);
+
+  let keeping = Promise.resolve();       // one after another, or an older value could be written last
+  const logs = {
+    keep(name, value) {
+      keeping = keeping.then(() => call('logsKeep', { name, value })).catch(() => {});
+      return keeping;
+    },
+
+    // Before anything is drawn: fetch what the app keeps, and hand over once what older versions kept here.
+    async open() {
+      const { imported, kept } = await call('logsOpen');
+      for (const name of KEPT) {
+        if (kept[name] != null) localStorage.setItem(name, kept[name]);
+        else if (localStorage.getItem(name)) await logs.keep(name, localStorage.getItem(name));
+      }
+      if (kept.userAgent !== navigator.userAgent) await logs.keep('userAgent', navigator.userAgent);
+      if (imported) return;
+      const old = (await webQueue.pendingLogs()) || [];
+      await call('logsTakeOver', {
+        entries: old.map((e) => ({ ...logEntry(e), id: e.id, ...(e.error && { errorText: e.error }) })),
+        posted: stored('postedLogs'), unsure: stored('unsureLogs'),
+      });
+      for (const e of old) await webQueue.deletePending(e.id);
+      ['postedLogs', 'unsureLogs'].forEach((name) => localStorage.removeItem(name));
+    },
+
+    async post(entry) {
+      const { error, ref, repeated } = await call('logsPost', { entry: logEntry(entry) });
+      if (error) throw failure(error);
+      gc.forget(entry.wp);
+      return { ok: true, wp: entry.wp, type: entry.type, date: entry.date, log: ref || null, deduped: repeated };
+    },
+
+    // Sends what waits, then shows what became of it, here or earlier in the background.
+    async flush() {
+      const { error, news } = await call('logsFlush');
+      for (const { entry, outcome, ref } of news) {
+        gc.forget(entry.wp);
+        if (outcome === 'refused') showBanner(`${entry.wp}: ${reason(entry)} ${T('kept_as_draft')}`, 8000);
+        else if (FOUND_TYPES.has(entry.type)) await markFoundLocally(entry.wp);
+        if (outcome === 'sent') rememberMyLog(entry, { log: ref });
+      }
+      if (news.length) { await call('logsNewsShown', { count: news.length }); refreshLogsTab(); }
+      if (error.code === 'login_failed') showBanner(T('queued_signin'), 6000);
+    },
+  };
+
+  const webQueue = { pendingLogs: DB.pendingLogs, deletePending: DB.deletePending };
+  DB.queueLog = (entry) => call('logsAdd', { entry: logEntry(entry) });
+  DB.pendingLogs = async () => (await call('logsPending')).map((e) => ({ ...e, error: reason(e) }));
+  DB.deletePending = (id) => call('logsDelete', { id });
+
+  /* ---- compass (CompassScreen.swift) ---- */
+
+  const COMPASS_TEXTS = ['map', 'lock', 'close', 'hold_unlock', 'coords_copied', 'coords_copied_mapy', 'bearing', 'gps_waiting', 'gps_stale',
+    'compass_calibrate', 'no_heading', 'location_denied', 'quicklog_btn', 'quicklog_saved', 'log_not_saved', 'mapy_nav', 'mapy_show',
+    'dir_n', 'dir_e', 'dir_s', 'dir_w'];
+  async function compass({ wp, name, lat, lon }) {
+    window.GCNative.ui.leave();
+    startGeolocation();         // the map shows the way as well
+    const texts = Object.fromEntries(COMPASS_TEXTS.map((k) => [k, T(k)]));
+    const { result, draft } = await call('compass', { ...(wp && { wp }), name, lat, lon, texts });
+    if (draft) { refreshPendingInfo(); refreshLogsTab(); }
+    if (result === 'map') compassToMap();
+  }
 
   /* ---- clipboard and sharing ---- */
 
@@ -127,6 +201,13 @@
       sign_in: 'Sign in to geocaching.com', sign_out: 'Sign out',
       mapy_key: 'Mapy.com API key', mapy_save: 'Save key', mapy_get: 'Free key: developer.mapy.com',
       radar_on: 'Radar on – alerts within {0} m, even with the phone locked.',
+      gps_stale: 'No fresh GPS position for {0}', compass_calibrate: 'Compass is inaccurate – move the iPhone in a figure of eight.',
+      no_heading: 'No compass, arrow relative to north', location_denied: 'Location is off. Allow it in iPhone Settings › iGeo.',
+      distance: 'Distance', licenses: 'Licences', map_clear: 'Clear search', map_more: 'More', map_locate: 'My location', map_nearest: 'Compass to the nearest unfound cache', map_live: 'Load caches as you move the map', map_save: 'Save this area offline',
+      tap_to_copy: 'Tap to copy', date: 'Date', log_unfinished: 'Finish your log', mapy_go: 'Navigate', mapy_see: 'Mapy.cz',
+      remove: 'Delete', confirm_del_log: 'Delete this log? It has not been sent.', quicklog_saved: '✓ Draft saved — finish it in Logs',
+      directions: 'N NE E SE S SW W NW',
+      map: 'Map', dir_n: 'N', dir_e: 'E', dir_s: 'S', dir_w: 'W',
       radar_near: 'Geocache nearby',
       radar_no_notify: 'Radar works only with the app open. For alerts with the phone locked, allow notifications in iPhone Settings › iGeo.',
     },
@@ -157,6 +238,13 @@
       sign_in: 'Přihlásit ke geocaching.com', sign_out: 'Odhlásit',
       mapy_key: 'API klíč Mapy.com', mapy_save: 'Uložit klíč', mapy_get: 'Klíč zdarma: developer.mapy.com',
       radar_on: 'Radar zapnut – upozorní do {0} m, i při zamčeném telefonu.',
+      gps_stale: 'Poloha je stará {0}, GPS teď nemá signál', compass_calibrate: 'Kompas je nepřesný – zakruž iPhonem do osmičky.',
+      no_heading: 'Bez kompasu, šipka vůči severu', location_denied: 'Poloha je vypnutá. Povol ji v Nastavení iPhonu › iGeo.',
+      distance: 'Vzdálenost', licenses: 'Licence', map_clear: 'Smazat hledání', map_more: 'Další', map_locate: 'Moje poloha', map_nearest: 'Kompas k nejbližší nenalezené keši', map_live: 'Načítat keše při posunu mapy', map_save: 'Uložit tuto oblast offline',
+      tap_to_copy: 'Klepnutím zkopíruješ', date: 'Datum', log_unfinished: 'Dokončit log', mapy_go: 'Navigovat', mapy_see: 'Mapy.cz',
+      remove: 'Smazat', confirm_del_log: 'Smazat tento log? Ještě nebyl odeslaný.', quicklog_saved: '✓ Koncept uložen — dokončíš v Logách',
+      directions: 'S SV V JV J JZ Z SZ',
+      map: 'Mapa', dir_n: 'S', dir_e: 'V', dir_s: 'J', dir_w: 'Z',
       radar_near: 'Keš poblízku',
       radar_no_notify: 'Radar funguje jen s otevřenou aplikací. Pro upozornění při zamčeném telefonu povol oznámení v Nastavení iPhonu › iGeo.',
     },
@@ -282,15 +370,20 @@
   }());
 
   async function api(path, opts) {
-    if (path === '/api/config') await offlineMap.sync().catch(() => {});
+    if (path === '/api/config') await Promise.all([offlineMap.sync(), logs.open(), window.GCNative.map.open()].map((p) => p.catch(() => {})));
+    if (path === '/api/log') return logs.post(JSON.parse(opts.body));
     return gc.api(path, opts);
   }
 
   window.GCNative = {
     api,
+    ui: window.GCUI(call),
+    map: window.GCMap(call),
     offlineMap,
     strings,
     radar,
+    logs,
+    compass: (target) => compass(target).catch(() => {}),
     renderSettings,
     clearTiles: () => call('clearTiles'),
     // called by Swift

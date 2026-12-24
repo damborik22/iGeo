@@ -24,7 +24,13 @@ async function open(browser, before) {
     return r.end(fs.readFileSync(f));
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const logs = require('./fake-logs')((args) => native({ name: 'http', args }));
   async function native({ name, args }) {
+    if (logs.has(name)) return logs.answer(name, args);
+    if (name === 'compass') {        // "Found it!" and back
+      logs.answer('logsAdd', { entry: { id: 0, wp: args.wp, type: 'found_it', text: 'Found.', date: '2026-07-11', draft: true } });
+      return { result: 'close', draft: true };
+    }
     if (name === 'radarState') return { on: false, alerted: {} };
     if (name === 'isSignedIn') return n.signedIn;
     if (name === 'offlineStatus') return { state: 'idle' };
@@ -60,10 +66,11 @@ async function open(browser, before) {
   });
   const p = await ctx.newPage(); const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
+  p.home = `http://127.0.0.1:${server.address().port}/`;
   if (before) await before(p);
   await p.goto(`http://127.0.0.1:${server.address().port}/`); await p.waitForTimeout(1500);
   const t = {
-    p, n, wait: (ms) => p.waitForTimeout(ms),
+    p, n, logs, wait: (ms) => p.waitForTimeout(ms),
     pending: () => p.evaluate(async () => (await DB.pendingLogs()) || []),
     status: () => p.locator('#log-status').innerText(),
     banner: () => p.locator('#map-banner').textContent(),
@@ -122,16 +129,42 @@ const tests = {
   },
   async 'lost answer'(b) {
     const t = await open(b);
-    t.n.loseAnswers = 1; await t.write('Byl jsem tu, **díky** (moc)!\n1. první\n- druhý [odkaz](https://example.com/a)'); await t.send();
+    t.n.loseAnswers = 1; await t.write('Byl jsem tu'); await t.send();
     check('answer lost: the log waits', (await t.pending()).length === 1); await t.flush();
     check('... and is recognised instead of sent twice', t.n.posts === 1 && (await t.pending()).length === 0, [t.n.posts, await t.pending()]);
     check('... and can be edited later', await t.p.evaluate(() => /^GL/.test(myLogs()[0].ref)));
     await t.write('Jiná poznámka'); t.n.online = false; await t.send(); t.n.online = true; await t.flush();
     check('a log that never arrived is sent', t.n.logbook.length === 2 && (await t.pending()).length === 0);
-    await t.p.evaluate(() => { localStorage.setItem('unsureLogs', JSON.stringify({ 'GC100001|note|TFTC|2026-01-02': Date.now() })); });
-    t.n.logbook.push({ LogID: 1, LogTypeImage: '4.png', UserName: 'x', Visited: '05/03/2025', LogText: 'TFTC' });
-    await t.p.evaluate(() => GCNative.api('/api/log', { method: 'POST', body: JSON.stringify({ wp: 'GC100001', type: 'note', text: 'TFTC', date: '2026-01-02' }) }));
-    check('same text on another day is a new log', t.n.logbook.length === 4);
+    await t.close();
+  },
+  async 'update from the version that kept logs in the web view'(b) {
+    const t = await open(b, async (p) => {
+      await p.route('**/app.js', (r) => r.fulfill({ contentType: 'text/javascript', body: '' })); await p.route('**/native.js', (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));
+      await p.goto(p.home);
+      await p.evaluate(async () => {
+        await DB.queueLog({ wp: 'GC100001', type: 'found_it', text: 'čeká', date: '2026-01-02' });
+        await DB.queueLog({ wp: 'GC100002', type: 'note', text: 'už odeslaný', date: '2026-01-02' });
+        await DB.queueLog({ wp: 'GC100003', type: 'note', text: 'koncept', date: '2026-01-02', draft: true, error: 'důvod' });
+        localStorage.setItem('postedLogs', JSON.stringify({ 'GC100002|note|už odeslaný|2026-01-02': Date.now() }));
+        localStorage.setItem('unsentTexts', JSON.stringify({ 'GC100003#3': { type: 'note', text: 'koncept upravený', date: '2026-01-02' } }));
+        localStorage.setItem('myLogs', JSON.stringify([{ ref: 'GLOLD', wp: 'GC100004', name: 'x', type: 'note', date: '2026-01-01', text: 'starý' }]));
+      });
+      await p.unrouteAll();
+    });
+    const left = await t.pending();
+    check('waiting logs are taken over and sent, sent ones are not repeated', t.n.logbook.length === 1 && t.n.logbook[0].LogText.includes('čeká'), t.n.logbook);
+    check('the draft keeps its reason and number', left.length === 1 && left[0].error === 'důvod' && left[0].id === 3, left);
+    check('nothing is left behind in the web view', await t.p.evaluate(() => new Promise((ok) => { const r = window.__db.transaction('pending').objectStore('pending').count(); r.onsuccess = () => ok(r.result); })) === 0);
+    check('sent logs are kept by the app', JSON.parse(t.logs.kept.myLogs).some((l) => l.ref === 'GLOLD'));
+    await t.p.evaluate(() => localStorage.clear()); await t.p.reload(); await t.wait(1200);
+    check('sent logs and half-typed text survive cleared web storage', await t.p.evaluate(() => myLogs().some((l) => l.ref === 'GLOLD') && unsentTexts()['GC100003#3'].text === 'koncept upravený'));
+    await t.close();
+  },
+  async 'sent in the background'(b) {
+    const t = await open(b); await t.write('Z lesa', 'found_it'); t.n.online = false; await t.send(); t.n.online = true;
+    await t.logs.answer('logsFlush', {}); await t.p.reload(); await t.wait(1500);
+    check('sent while the app was away: listed as sent, once', await t.p.evaluate(() => myLogs().length) === 1 && t.n.posts === 1 && (await t.pending()).length === 0);
+    await t.p.evaluate(() => flushPending()); check('... and shown only once', await t.p.evaluate(() => myLogs().length) === 1);
     await t.close();
   },
   async 'weak signal'(b) {
@@ -184,8 +217,8 @@ const tests = {
     const t = await open(b, (p) => p.clock.setFixedTime(new Date('2026-07-10T22:30:00Z')));      // 00:30 on 11 July in Prague
     await t.show('GC100001'); await t.p.click('#d-log-btn');
     check('just after midnight: the local date', await t.p.inputValue('#log-date') === '2026-07-11', await t.p.inputValue('#log-date'));
-    await t.p.click('#d-compass'); await t.p.click('#compass-quicklog'); await t.wait(200); const [draft] = await t.pending();
-    check('"Found it" works on a compass opened from a cache', draft && draft.wp === 'GC100001' && draft.date === '2026-07-11', draft);
+    await t.p.click('#d-compass'); await t.wait(300); const [draft] = await t.pending();
+    check('"Found it" on the compass: the draft is listed', draft && await t.p.locator('#logs-pending .pl-draft').count() === 1, draft);
     await t.close();
   },
 };

@@ -206,6 +206,8 @@ actor OfflineMap {
 
     // MARK: Files
 
+    /// For the native map; the web one asks for ranges.
+    var installedFile: URL? { installed.map(mapFile) }
     private func mapFile(_ release: Release) -> URL { folder.appendingPathComponent(release.version + ".pmtiles") }
     private func partFile(_ release: Release) -> URL { folder.appendingPathComponent(release.version + ".part") }
 

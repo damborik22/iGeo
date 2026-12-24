@@ -1,16 +1,14 @@
 name: iPhone app
 
-# Every change: compile and run it in a simulator.
+# Every change (started by ios-start.yml): compile and run it in a simulator.
 # On master, once the Apple secrets exist: also upload to TestFlight.
 # Monthly: upload a fresh build, because TestFlight builds expire after 90 days.
 # (Keep the renewal in this file: build numbers come from its run counter.)
-# ios-retry.yml retries when GitHub has no free Mac, and reports a failed renewal.
+# ios-retry.yml retries when GitHub has no free Mac, and reports a failed renewal or upload.
 on:
   schedule:
     - cron: "23 5 3 * *" # 3rd of each month, 05:23 UTC
-  workflow_dispatch:
-  push:
-    paths: ["ios/**", "web/static/**", ".github/workflows/ios.yml"]
+  workflow_dispatch: # by hand, or by ios-start.yml after a push
 
 permissions:
   contents: read
@@ -23,7 +21,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 80     # every slow step below has its own, shorter limit: a job stopped here loses its log
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
@@ -34,56 +32,79 @@ jobs:
           xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build -quiet
       - name: Run in simulator
+        timeout-minutes: 32
         working-directory: ios
         run: |
-          ID=$(xcrun simctl list devices available -j | python3 -c "
-          import json,sys
-          d=[x for v in json.load(sys.stdin)['devices'].values() for x in v if x['name'].startswith('iPhone')]
-          print(d[0]['udid'])")
+          # A simulator that hangs must not take the whole job, and its log, with it.
+          within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          sim() { within 120 xcrun simctl "$@"; }
+          sh tests/watch.sh "$PWD/watch.log" & WATCH=$!
+          trap 'set +e; kill $WATCH; cat watch.log; grep MAPPROBE app.log offline.log | tail -40' EXIT
+          # A small screen: this Mac has no real graphics card, and on a large one the
+          # drawing of the map with its blurred buttons falls behind and fills the memory.
+          ID=$(xcrun simctl create check "iPhone SE (3rd generation)" || xcrun simctl create check "iPhone 16e")
           echo "ID=$ID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID" -b
-          xcrun simctl spawn "$ID" defaults write -g AppleLanguages -array cs
-          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/iGeo.app
-          xcrun simctl privacy "$ID" grant location cz.damborik.igeo || true
-          xcrun simctl location "$ID" set 50.2,14.4
+          within 300 xcrun simctl boot "$ID"; within 720 xcrun simctl bootstatus "$ID" -b > boot.log || { tail -5 boot.log; echo "::error::The simulator did not start"; exit 1; }
+          sim spawn "$ID" defaults write -g AppleLanguages -array cs
+          sim install "$ID" build/Build/Products/Debug-iphonesimulator/iGeo.app
+          sim privacy "$ID" grant location cz.damborik.igeo || true
+          sim location "$ID" set 50.2,14.4
           MAP_URL=http://127.0.0.1:8791/
-          python3 tests/map_fixture.py "$RUNNER_TEMP/map" 8791 & FIXTURE=$!
+          python3 tests/map_fixture.py "$RUNNER_TEMP/map" 8791 > fixture.log 2>&1 & FIXTURE=$!
           SIMCTL_CHILD_SELFTEST=1 SIMCTL_CHILD_OFFLINE_MAP_URL=$MAP_URL xcrun simctl launch --console-pty "$ID" cz.damborik.igeo > app.log 2>&1 &
-          for i in $(seq 1 24); do sleep 5; grep -q SELFTEST app.log && break; done
-          xcrun simctl io "$ID" screenshot screen.png
+          for i in $(seq 1 72); do sleep 5; grep -q SELFTEST app.log && break; done
           grep SELFTEST app.log || { tail -40 app.log; exit 1; }
-          grep -q '"map":true' app.log && grep -q '"db":true' app.log && grep -q '"csp":"on"' app.log
+          grep -q '"map":true' app.log && grep -q '"native":true' app.log && grep -q '"db":true' app.log && grep -q '"csp":"on"' app.log
           # the offline map: downloaded with the button, read by ranges, drawn
-          offline() { grep OFFLINEMAP "$1"; for want in '"stored":true' '"range":"206 bytes 0-6/[0-9]* PMTiles"' '"drawn":true' '"credit":true' "$2"; do
+          offline() { grep OFFLINEMAP "$1"; echo "::notice::$(grep OFFLINEMAP "$1" | cut -c1-3500)"; for want in '"stored":true' '"range":"206 bytes 0-6/[0-9]* PMTiles"' '"drawn":true' '"credit":true' '"pin":true' '"card":true' '"group":true' "$2"; do
             grep OFFLINEMAP "$1" | grep -q "$want" || { echo "missing: $want"; return 1; }; done; }
-          offline app.log '"before":false'
+          # No pictures of the screen here: each one is more work for the simulator's
+          # drawing process, which grew to 6 GB with the map on screen and froze the Mac.
+          # a wrong map fails the check only at the end: a Mac is hard to get, so see the rest too
+          MAP=ok; offline app.log '"before":false' || MAP=wrong
           # radar: alert while another app is in front, then hand over and switch off
           wait_for() { for i in $(seq 1 30); do grep -q "$1" app.log && return; sleep 2; done; echo "missing: $1"; tail -40 app.log; exit 1; }
-          wait_for '^RADAR-ON .*"on":true'
-          xcrun simctl launch "$ID" com.apple.Preferences
+          wait_for '^RADAR-ON {"chime":[tf].*"on":true'
+          # an animation without end over the map costs battery, and filled this Mac's memory
+          grep -q '^RADAR-ON .*"moving":\[\]' app.log || { echo "::warning::$(grep '^RADAR-ON' app.log | cut -c1-600)"; MAP=wrong; }
+          sim launch "$ID" com.apple.Preferences
           sleep 40      # longer than iOS lets an ordinary app keep running
           if grep -q RADAR-ALERT app.log; then echo 'alerted too early'; exit 1; fi
-          xcrun simctl location "$ID" set 50.1003,14.4
+          sim location "$ID" set 50.1003,14.4
           wait_for '^RADAR-ALERT .*Keš poblízku: Radar test – 33 m'
-          xcrun simctl io "$ID" screenshot radar.png
-          xcrun simctl launch "$ID" cz.damborik.igeo
+          wait_for '^RADAR-CHIME success'
+          sim launch "$ID" cz.damborik.igeo
           wait_for '^RADAR-OFF .*"known":true.*"on":false'
           wait_for '^RADAR-BACKGROUND before:true after:false'
+          wait_for '^RADAR-CARD Radar test 35 m J near:true left:0'     # the lock screen
           grep RADAR app.log
           # the offline map once more after a restart, with nothing left to download from
-          kill $FIXTURE; xcrun simctl terminate "$ID" cz.damborik.igeo || true
+          kill $FIXTURE; sim terminate "$ID" com.apple.Preferences || true; sim terminate "$ID" cz.damborik.igeo || true
           SIMCTL_CHILD_SELFTEST=1 SIMCTL_CHILD_OFFLINE_MAP_URL=$MAP_URL xcrun simctl launch --console-pty "$ID" cz.damborik.igeo > offline.log 2>&1 &
-          for i in $(seq 1 24); do sleep 5; grep -q SELFTEST offline.log && break; done
-          xcrun simctl io "$ID" screenshot offline.png
-          offline offline.log '"before":true'
+          for i in $(seq 1 72); do sleep 5; grep -q SELFTEST offline.log && break; done
+          grep -q SELFTEST offline.log || { tail -20 offline.log; within 60 sample iGeo 2 -mayDie -file /dev/stdout | head -120 | cut -c1-200; }
+          offline offline.log '"before":true' || MAP=wrong
+          [ $MAP = ok ]
       - name: Unit tests
+        if: success() || (failure() && env.ID)
+        timeout-minutes: 30
         working-directory: ios
         run: |
-          xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Debug -destination "id=$ID" \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO test -quiet
+          sh tests/watch.sh "$PWD/watch-tests.log" & WATCH=$!
+          trap 'set +e; kill $WATCH; cat watch-tests.log' EXIT
+          # After the long run above the test runner did not get a connection; a fresh start helps.
+          within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          within 60 xcrun simctl shutdown "$ID" || true; within 120 xcrun simctl boot "$ID" || true; within 300 xcrun simctl bootstatus "$ID" -b > /dev/null
+          tests() { within 720 xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Debug -destination "id=$ID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO test -quiet 2>&1 | tee tests.log; }
+          set -o pipefail
+          if tests; then exit 0; fi
+          # A slow simulator may miss the start of the tests. Only that is worth a second try; a failed test is not.
+          grep -q 'hung before establishing connection' tests.log || exit 1
+          tests
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: simulator, path: "ios/*.png\nios/*.log", if-no-files-found: ignore }
+        with: { name: simulator, path: "ios/*.log", if-no-files-found: ignore }
 
       # Same machine on purpose: a second macOS runner is often not available.
       - name: Are the Apple secrets set?

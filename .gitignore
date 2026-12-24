@@ -43,6 +43,9 @@ __pycache__/
 
 ## iPhone app: generated
 ios/App/www/
+ios/App/map/
 ios/*.xcodeproj/
 ios/build/
 ios/App/Info.plist
+ios/Widget/Info.plist
+ios/*.png

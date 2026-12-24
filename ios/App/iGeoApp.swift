@@ -10,14 +10,19 @@ struct IGeoApp: App {
 
     var body: some Scene {
         WindowGroup {
-            WebScreen()
-                .ignoresSafeArea()
-                .background(Color.black.ignoresSafeArea())
+            #if DEBUG
+            // The unit tests only need a window: the whole app made them start too late.
+            if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { RootView().background(Color.black.ignoresSafeArea()) }
+            #else
+            RootView().background(Color.black.ignoresSafeArea())
+            #endif
         }
+        .backgroundTask(.appRefresh(LogSender.task)) { await LogSender.run() }
     }
 }
 
-private struct WebScreen: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> WebViewController { WebViewController() }
+struct WebScreen: UIViewControllerRepresentable {
+    let hub: ScreenHub
+    func makeUIViewController(context: Context) -> WebViewController { WebViewController(hub: hub) }
     func updateUIViewController(_ controller: WebViewController, context: Context) {}
 }

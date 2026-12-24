@@ -1,8 +1,16 @@
 name: iPhone app retry
 
 # GitHub drops a job when no Mac is free for 15 minutes. This starts such a run
-# again, up to 4 times. If a monthly renewal still fails, it opens an issue.
+# again, up to 9 times after a push and 4 times otherwise. If a monthly renewal
+# or a build on master still fails,
+# it opens an issue.
+# Called by ios-start.yml after a push; starts by itself after a monthly renewal
+# or a build that somebody started by hand.
 on:
+  workflow_call:
+    inputs:
+      id: { type: string, required: true }
+      number: { type: string, required: true }
   workflow_run:
     workflows: ["iPhone app"]
     types: [completed]
@@ -12,7 +20,7 @@ permissions: {}
 jobs:
   retry:
     # first attempt only: the loop below follows the later ones
-    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1
+    if: inputs.id || (github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1)
     runs-on: ubuntu-latest
     timeout-minutes: 330
     permissions:
@@ -22,12 +30,15 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      ID: ${{ github.event.workflow_run.id }}
-      NUMBER: ${{ github.event.workflow_run.run_number }}
-      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      CALLED: ${{ inputs.id }}
+      ID: ${{ inputs.id || github.event.workflow_run.id }}
+      NUMBER: ${{ inputs.number || github.event.workflow_run.run_number }}
+      BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      RUN_URL: ${{ github.event.workflow_run.html_url }}
-      WAITS: 5 15 30 60 # minutes before each try
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.id || github.event.workflow_run.id }}
+      # Minutes before each try. After a push nobody gets an email about a dropped one,
+      # so there are more of them; all must fit into the 300 minutes below, with a build.
+      WAITS: ${{ inputs.id && '2 2 2 5 5 5 10 10 10' || '5 15 30 60' }}
     steps:
       - name: Start dropped builds again
         timeout-minutes: 300
@@ -42,6 +53,8 @@ jobs:
             gh api -X GET "repos/$GH_REPO/actions/workflows/ios.yml/runs" -f branch="$BRANCH" -f per_page=20 \
               --jq "[.workflow_runs[] | select(.run_number > $NUMBER)] | length"
           }
+          finished() { until [ "$(gh api "$RUN" --jq .status)" = completed ]; do sleep 60; done; }
+          finished
           for wait in $WAITS; do
             dropped || { echo "Not a dropped build - nothing to retry"; exit 0; }
             echo "No Mac was free. Next try in $wait minutes."
@@ -53,23 +66,35 @@ jobs:
             # refused if somebody started it by hand meanwhile: then just follow that try
             gh api -X POST "$RUN/rerun" --silent || echo "Not started here"
             sleep 60
-            until [ "$(gh api "$RUN" --jq .status)" = completed ]; do sleep 60; done
+            finished
           done
-          if dropped; then echo "::error::No Mac was free in 5 tries"; exit 1; fi
+          if dropped; then
+            # a failure here would only be one more email
+            if [ -n "$CALLED" ]; then echo "::warning::No Mac was free in any try"; exit 0; fi
+            echo "::error::No Mac was free in any try"; exit 1
+          fi
 
-      - name: Report a failed renewal
-        if: always() && github.event.workflow_run.event == 'schedule'
+      - name: Report a failed renewal or upload
+        if: always() && (github.event.workflow_run.event == 'schedule' || (github.event.workflow_run.head_branch || github.ref_name) == github.event.repository.default_branch)
         env:
-          TITLE: TestFlight renewal failed
+          EVENT: ${{ github.event.workflow_run.event }}
         run: |
           [ "$(gh api "repos/$GH_REPO/actions/runs/$ID" --jq .conclusion)" != success ] || exit 0
           # A newer run on master uploads a build itself: fine if it succeeded or is still going
           NEWER=$(gh api -X GET "repos/$GH_REPO/actions/workflows/ios.yml/runs" -f branch="$BRANCH" -f per_page=20 \
             --jq "[.workflow_runs[] | select(.run_number > $NUMBER and (.conclusion == \"success\" or .conclusion == null))] | length")
           [ "$NEWER" = 0 ] || exit 0
-          BODY="The monthly iGeo renewal did not finish. Details: $RUN_URL
+          if [ "$EVENT" = schedule ]; then
+            TITLE="TestFlight renewal failed"
+            BODY="The monthly iGeo renewal did not finish. Details: $RUN_URL
 
           The build on your iPhone works until 90 days after its upload. To try again: Actions > iPhone app > Run workflow, on master. Otherwise the next automatic try is next month."
+          else
+            TITLE="TestFlight upload failed"
+            BODY="The new iGeo build did not reach TestFlight. Details: $RUN_URL
+
+          The app on your iPhone keeps working. To try again: Actions > iPhone app > Run workflow, on master."
+          fi
           N=$(gh issue list --state open --limit 200 --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
           if [ -n "$N" ]; then gh issue comment "$N" --body "$BODY"
           else gh issue create --title "$TITLE" --body "$BODY" --assignee "$GITHUB_REPOSITORY_OWNER"; fi

@@ -1,4 +1,5 @@
 import CoreLocation
+import SwiftUI
 import UIKit
 import WebKit
 
@@ -11,7 +12,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
     private var wantsLocation = false          // the web code is listening
     private var inBackground = false
     private var lastLocation: String?
+    // Radar, a map download and a locked compass keep the screen on.
+    private var webKeepsAwake = false { didSet { updateAwake() } }
+    private var compassIsLocked = false { didSet { updateAwake() } }
     private let radar = Radar.shared
+    private let hub: ScreenHub
 
     /// The only hosts the web code may reach through native HTTP.
     private static let hosts: Set<String> = ["www.geocaching.com", "api.mapy.com"]
@@ -24,8 +29,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         return URLSession(configuration: config)
     }()
 
-    init(presenter: UIViewController) {
+    init(presenter: UIViewController, hub: ScreenHub) {
         self.presenter = presenter
+        self.hub = hub
         super.init()
         location.delegate = self
         location.desiredAccuracy = kCLLocationAccuracyBest
@@ -40,6 +46,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == LocalFiles.scheme,
+              message.frameInfo.securityOrigin.host == "localhost",
               let body = message.body as? [String: Any], let name = body["name"] as? String else {
             return replyHandler(nil, "refused")
         }
@@ -68,10 +75,12 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
             if !wantsLocation { stopLocation() }
         case "radarAlerted": radar.markAlerted(args["wp"] as? String ?? "", at: args["time"] as? Double ?? 0)
         case "radarAskNotifications": return await Radar.askForNotifications()
+        case "radarChime": return try Chime.shared.play()
         case "radarState":
             defer { radar.delivered() }
             return radar.state
-        case "keepAwake": UIApplication.shared.isIdleTimerDisabled = args["on"] as? Bool ?? false
+        case "compass": return try await compass(args)
+        case "keepAwake": webKeepsAwake = args["on"] as? Bool ?? false
         case "copy": UIPasteboard.general.string = args["text"] as? String
         case "share": try share(name: args["name"] as? String ?? "caches.gpx", text: args["text"] as? String ?? "")
         case "clearTiles": await TileStore.shared.clear()
@@ -83,7 +92,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         case "appInfo":
             let info = Bundle.main.infoDictionary ?? [:]
             return ["version": info["CFBundleShortVersionString"] as? String ?? "?", "build": info["CFBundleVersion"] as? String ?? "?"]
-        default: throw BridgeError.unknown(name)
+        default:
+            if let answer = try hub.answer(name, args) { return answer }
+            if let answer = try await hub.map.answer(name, args) { return answer }
+            guard let answer = try await LogQueue.shared.answer(name, args) else { throw BridgeError.unknown(name) }
+            return answer
         }
         return true
     }
@@ -137,6 +150,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
         inBackground = true
         location.stopUpdatingHeading()
         location.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        LogSender.enterBackground()
     }
 
     @objc private func willEnterForeground() {
@@ -196,6 +210,33 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
             : "Location is off. Allow it in iPhone Settings › iGeo."
     }
 
+    private func updateAwake() { UIApplication.shared.isIdleTimerDisabled = webKeepsAwake || compassIsLocked }
+
+    // MARK: Compass
+
+    /// Shows the compass and answers when it is closed.
+    private func compass(_ args: [String: Any]) async throws -> [String: Any] {
+        // The cache page it was opened from may still be closing.
+        for _ in 0..<30 where presenter?.presentedViewController != nil { try await Task.sleep(for: .milliseconds(100)) }
+        guard let presenter, presenter.presentedViewController == nil, let name = args["name"] as? String,
+              let lat = args["lat"] as? Double, let lon = args["lon"] as? Double else { throw BridgeError.unavailable }
+        let model = CompassModel(target: .init(wp: args["wp"] as? String, name: name, point: .init(lat: lat, lon: lon)))
+        return await withCheckedContinuation { continuation in
+            var isOpen = true
+            let screen = CompassScreen(model: model, texts: args["texts"] as? [String: String] ?? [:],
+                                       locked: { [weak self] in self?.compassIsLocked = $0 }) { [weak self] result, draft in
+                guard isOpen else { return }        // a second tap while it closes
+                isOpen = false
+                self?.compassIsLocked = false
+                presenter.dismiss(animated: true)
+                continuation.resume(returning: ["result": result, "draft": draft])
+            }
+            let host = UIHostingController(rootView: screen)
+            host.modalPresentationStyle = .fullScreen
+            presenter.present(host, animated: true)
+        }
+    }
+
     // MARK: Sharing
 
     private func share(name: String, text: String) throws {
@@ -206,10 +247,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, CLLocationManager
 }
 
 enum BridgeError: LocalizedError {
-    case host, unknown(String)
+    case host, unavailable, unknown(String)
     var errorDescription: String? {
         switch self {
         case .host: "address not allowed"
+        case .unavailable: "not possible now"
         case .unknown(let name): "unknown call \(name)"
         }
     }

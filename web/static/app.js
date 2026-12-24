@@ -7,7 +7,7 @@
 
 'use strict';
 
-const APP_VERSION = '0.1.14';
+const APP_VERSION = '0.1.15';
 
 /* ---------------- i18n ---------------- */
 
@@ -493,6 +493,7 @@ async function copyCoords(lat, lon, silent) {
 
 // global, above every sheet/overlay
 function toast(text, ms = 2600) {
+  if (window.GCNative) window.GCNative.ui.say(text, ms);
   let el = $('toast');
   if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
   el.textContent = text;
@@ -522,6 +523,9 @@ function mapyRouteURL(target) {
 }
 
 /* ---------------- map & pins ---------------- */
+
+// The map of the iPhone app, drawn by Swift (ios/web/map.js); null everywhere else.
+const nativeMap = () => (window.GCNative && window.GCNative.map.isOn() ? window.GCNative.map : null);
 
 function tileLayerFor(mapset, key) {
   if (mapset === 'osm') {
@@ -662,6 +666,7 @@ async function deleteOfflineMap() {
 }
 
 function reloadBaseLayer() {
+  if (nativeMap()) { nativeMap().style(state.mapset, state.config.mapyApiKey, offmapLocalReady()); return; }
   if (state.tileLayer) state.map.removeLayer(state.tileLayer);
   state.tileLayer = tileLayerFor(state.mapset, state.config.mapyApiKey).addTo(state.map);
   state.tileLayer.bringToBack?.();
@@ -769,16 +774,29 @@ function calloutHTML(c) {
 }
 
 function initMap() {
-  const last = JSON.parse(localStorage.getItem('lastView') || 'null');
-  state.map = L.map('map', { zoomControl: false, maxZoom: 19 })
-    .setView(last ? [last.lat, last.lon] : [50.083, 14.417], last ? last.z : 14);
+  const last = JSON.parse(localStorage.getItem('lastView') || 'null') || { lat: 50.083, lon: 14.417, z: 14 };
+  if (nativeMap()) state.map = nativeMap().create(last.lat, last.lon, last.z);
+  else state.map = L.map('map', { zoomControl: false, maxZoom: 19 }).setView([last.lat, last.lon], last.z);
 
-  state.tileLayer = tileLayerFor(state.mapset, state.config.mapyApiKey).addTo(state.map);
+  reloadBaseLayer();
   if (!state.config.mapyApiKey) {
     showBanner(T('no_key_osm'), 6000);
     $('mapset').querySelectorAll('option:not([value="osm"])').forEach((o) => { o.disabled = true; });
   }
 
+  if (!nativeMap()) initCluster();
+
+  state.map.on('moveend', () => {
+    const c = state.map.getCenter();
+    localStorage.setItem('lastView', JSON.stringify({ lat: c.lat, lon: c.lng, z: state.map.getZoom() }));
+    scheduleSearch();
+  });
+  state.map.on('dragstart', () => setFollow(false));
+  if (!nativeMap()) installDoubleTapZoom();
+  scheduleSearch();
+}
+
+function initCluster() {
   state.cluster = L.markerClusterGroup({
     showCoverageOnHover: false,
     maxClusterRadius: 46,
@@ -793,15 +811,6 @@ function initMap() {
     },
   });
   state.map.addLayer(state.cluster);
-
-  state.map.on('moveend', () => {
-    const c = state.map.getCenter();
-    localStorage.setItem('lastView', JSON.stringify({ lat: c.lat, lon: c.lng, z: state.map.getZoom() }));
-    scheduleSearch();
-  });
-  state.map.on('dragstart', () => setFollow(false));
-  installDoubleTapZoom();
-  scheduleSearch();
 }
 
 function installDoubleTapZoom() {
@@ -831,6 +840,7 @@ function installDoubleTapZoom() {
 }
 
 function showBanner(text, ms) {
+  if (window.GCNative) window.GCNative.ui.say(text, ms);
   const el = $('map-banner');
   el.textContent = text;
   el.classList.remove('hidden');
@@ -874,6 +884,7 @@ async function runSearch() {
     return;
   }
   const b = state.map.getBounds();
+  if (b.getNorth() === b.getSouth()) return;      // the map is not on screen yet
   const key = [b.getNorth(), b.getEast(), b.getSouth(), b.getWest()]
     .map((v) => v.toFixed(4)).join(',');
   if (key === state.lastBboxKey) return;
@@ -939,7 +950,13 @@ const FOUND_TYPES = new Set(['found_it', 'attended', 'webcam_photo_taken']);
 function myLogs() {
   try { return JSON.parse(localStorage.getItem('myLogs')) || []; } catch { return []; }
 }
-function saveMyLogs(list) { localStorage.setItem('myLogs', JSON.stringify(list.slice(0, 300))); }
+function saveMyLogs(list) { keepValue('myLogs', JSON.stringify(list.slice(0, 300))); }
+
+// The iPhone app also keeps these in its own files: iOS may clear a web view's storage.
+function keepValue(name, value) {
+  localStorage.setItem(name, value);
+  if (window.GCNative) window.GCNative.logs.keep(name, value);
+}
 
 function rememberMyLog(entry, res) {
   const ref = res && res.log;
@@ -961,7 +978,7 @@ function localFinds() {
 async function markFoundLocally(wp) {
   const lf = localFinds();
   lf.add(wp);
-  localStorage.setItem('localFinds', JSON.stringify([...lf].slice(-2000)));
+  keepValue('localFinds', JSON.stringify([...lf].slice(-2000)));
   const c = state.cacheData.get(wp);
   if (c && !c.found) {
     c.found = true;
@@ -992,6 +1009,27 @@ function pinSig(c) {
 }
 
 function applyFilters() {
+  if (nativeMap()) nativeMap().pins([...state.cacheData.values()].filter((c) => c.lat != null && matchesFilter(c)));
+  else updateMarkers();
+  // cap memory: drop offscreen-and-old data when it grows huge
+  // (must stay above SUMMARY_LIMIT, or restored map memory gets thrown away)
+  if (state.cacheData.size > 6000) {
+    const b = state.map.getBounds();
+    for (const [wp, c] of state.cacheData) {
+      if (state.cacheData.size <= 4500) break;
+      if (!b.contains([c.lat, c.lon])) {
+        const m = state.markers.get(wp);
+        if (m) { state.cluster.removeLayer(m); state.markers.delete(wp); }
+        state.cacheData.delete(wp);
+      }
+    }
+  }
+  updateFilterBadge();
+  if (state.view === 'list') renderLiveList();
+  radarWatchSoon();
+}
+
+function updateMarkers() {
   for (const [wp, c] of state.cacheData) {
     const show = matchesFilter(c);
     const existing = state.markers.get(wp);
@@ -1015,22 +1053,6 @@ function applyFilters() {
       state.markers.delete(wp);
     }
   }
-  // cap memory: drop offscreen-and-old data when it grows huge
-  // (must stay above SUMMARY_LIMIT, or restored map memory gets thrown away)
-  if (state.cacheData.size > 6000) {
-    const b = state.map.getBounds();
-    for (const [wp, c] of state.cacheData) {
-      if (state.cacheData.size <= 4500) break;
-      if (!b.contains([c.lat, c.lon])) {
-        const m = state.markers.get(wp);
-        if (m) { state.cluster.removeLayer(m); state.markers.delete(wp); }
-        state.cacheData.delete(wp);
-      }
-    }
-  }
-  updateFilterBadge();
-  if (state.view === 'list') renderLiveList();
-  radarWatchSoon();
 }
 
 function activeFilterCount() {
@@ -1089,11 +1111,18 @@ function searchPinIcon() {
   });
 }
 
+function removeSearchPin() {
+  if (nativeMap()) nativeMap().place(null);
+  if (state.searchMarker) { state.map.removeLayer(state.searchMarker); state.searchMarker = null; }
+}
+
 function panWithPin(lat, lon, zoom) {
-  if (state.searchMarker) state.map.removeLayer(state.searchMarker);
-  state.searchMarker = L.marker([lat, lon], { icon: searchPinIcon(), zIndexOffset: 1000 })
-    .addTo(state.map)
-    .on('click', () => { state.map.removeLayer(state.searchMarker); state.searchMarker = null; });
+  removeSearchPin();
+  if (nativeMap()) nativeMap().place({ lat, lon });
+  else {
+    state.searchMarker = L.marker([lat, lon], { icon: searchPinIcon(), zIndexOffset: 1000 })
+      .addTo(state.map).on('click', removeSearchPin);
+  }
   setFollow(false);
   state.map.setView([lat, lon], zoom ?? Math.max(state.map.getZoom(), 15));
 }
@@ -1200,7 +1229,7 @@ function initSearch() {
     input.value = '';
     clear.classList.add('hidden');
     hideSearchResults();
-    if (state.searchMarker) { state.map.removeLayer(state.searchMarker); state.searchMarker = null; }
+    removeSearchPin();
   };
 }
 
@@ -1269,6 +1298,7 @@ function renderLiveList() {
 }
 
 function setView(view) {
+  if (view === 'list' && window.GCNative && window.GCNative.ui.present('live')) return;
   state.view = view;
   document.querySelectorAll('#seg-view button').forEach((b) =>
     b.classList.toggle('active', b.dataset.view === view));
@@ -1282,6 +1312,7 @@ function setView(view) {
 function setFollow(on) {
   state.follow = on;
   $('btn-locate').classList.toggle('active', on);
+  if (nativeMap()) nativeMap().follow(on);
 }
 
 function nearestUnfound() {
@@ -1314,7 +1345,8 @@ function startGeolocation() {
 function onPosition(pos) {
   state.lastPosition = pos;
   const ll = [pos.coords.latitude, pos.coords.longitude];
-  if (!state.posMarker) {
+  if (nativeMap()) nativeMap().showPosition();      // draws and follows it itself
+  else if (!state.posMarker) {
     state.posMarker = L.circleMarker(ll, {
       radius: 7, color: '#fff', weight: 2, fillColor: '#1d6ae5', fillOpacity: 1,
     }).addTo(state.map);
@@ -1325,7 +1357,7 @@ function onPosition(pos) {
     state.posMarker.setLatLng(ll);
     state.accCircle.setLatLng(ll).setRadius(pos.coords.accuracy);
   }
-  if (state.follow) state.map.panTo(ll);
+  if (state.follow && !nativeMap()) state.map.panTo(ll);
   if (state.compassTarget) updateCompass();
   if (state.navTarget) updateNavOverlay();
   if (state.radar.on) radarCheck();
@@ -1401,6 +1433,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function initAudio() {
+  if (window.GCNative) return;     // the iPhone app plays the sound itself
   const r = state.radar;
   if (!r.audioCtx) {
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -1410,6 +1443,7 @@ function initAudio() {
 }
 
 function radarBeep() {
+  if (window.GCNative) { window.GCNative.radar.chime().catch(() => {}); return; }
   const ctx = state.radar.audioCtx;
   if (!ctx) return;
   const t0 = ctx.currentTime;
@@ -1454,6 +1488,7 @@ function radarCheck() {
     r.alerted.set(nearest.c.wp, now);
     if (window.GCNative) window.GCNative.radar.alerted(nearest.c.wp, now);
     radarBeep();
+    if (window.GCNative) window.GCNative.ui.sayElsewhere(`${nearest.c.name} – ${fmtDist(nearest.d)}`, 15000);
     const el = $('radar-alert');
     el.innerHTML = `<b>${esc(nearest.c.name)}</b>${T('radar_away', Math.round(nearest.d))}`;
     el.classList.remove('hidden');
@@ -1500,6 +1535,8 @@ async function openDetail(wp, isRetry) {
     detail = await api(`/api/cache/${wp}`);
   } catch (e) {
     if (quick) {                       // keep showing what we have
+      if (!state.detail || state.detail.d.wp !== wp) return;
+      state.detail.flags.failed = true;
       const el = $('d-updating');
       if (el) el.textContent = stored ? ` · ${T('offline_copy')}` : '';
       return;
@@ -1527,6 +1564,7 @@ function rerenderDetailPreservingUI(d, flags) {
     status: $('log-status').innerHTML,
   } : null;
   const scroll = $('sheet-panel').scrollTop;
+  if (!d.recentLogs && state.detail && state.detail.d.wp === d.wp) d.recentLogs = state.detail.d.recentLogs;
   renderDetail(d, flags);
   open.forEach((id) => { const r = $(id); if (r) r.click(); });
   if (form) { toggleLogForm(d, form); $('log-status').innerHTML = form.status; }
@@ -1573,7 +1611,12 @@ const ICONS = {
   mapy: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 14.5 9 2.5 2.5 0 0 1 12 11.5z"/></svg>',
 };
 
+function descriptionHTML(d) {
+  return `${d.summaryHtml ? `<p><i>${d.summaryHtml}</i></p>` : ''}${d.descriptionHtml || ''}`;
+}
+
 function renderDetail(d, flags) {
+  state.detail = { d, flags };
   state.detailName = d.name;
   const t = typeInfo(d.type);
   const here = herePos();
@@ -1622,7 +1665,7 @@ function renderDetail(d, flags) {
         <span class="ric">${ICONS.doc}</span><span class="rlabel">${T('description')}</span><span class="chev">›</span>
       </button>
       <div class="rbody hidden" id="body-desc">
-        ${d.summaryHtml ? `<p><i>${d.summaryHtml}</i></p>` : ''}${d.descriptionHtml || `<p class="note">${T('no_desc')}</p>`}
+        ${window.GCNative && window.GCNative.ui.isOn() ? '' : descriptionHTML(d) || `<p class="note">${T('no_desc')}</p>`}
       </div>
       <button class="drow" id="row-logs">
         <span class="ric" style="background:#546e7a">${ICONS.logs}</span>
@@ -1776,15 +1819,19 @@ async function loadLogs(d, flags) {
     body.dataset.loaded = '1';
     return;
   }
+  // The full page may have replaced the preview meanwhile, or the user went elsewhere.
+  const isShown = () => state.detail && state.detail.d.wp === d.wp && $('body-logs');
   try {
     const res = await api(`/api/cache/${d.wp}/logs?limit=10`);
-    d.recentLogs = res.logs || [];
-    renderLogsInto(body, d.recentLogs);
-    body.dataset.loaded = '1';
-    $('logs-meta').innerHTML = logsSummary(d.recentLogs);
-    if (flags.saved) await DB.saveCache(d);  // keep offline copy in sync
+    if (!isShown()) return;
+    const now = state.detail.d;
+    now.recentLogs = res.logs || [];
+    renderLogsInto($('body-logs'), now.recentLogs);
+    $('body-logs').dataset.loaded = '1';
+    $('logs-meta').innerHTML = logsSummary(now.recentLogs);
+    if (flags.saved) await DB.saveCache(now);  // keep offline copy in sync
   } catch (e) {
-    body.innerHTML = `<p class="error-text">${errorHTML(e)}</p>`;
+    if (isShown()) $('body-logs').innerHTML = `<p class="error-text">${errorHTML(e)}</p>`;
   }
 }
 
@@ -1904,7 +1951,7 @@ function keepUnsent(key, form) {
   const all = unsentTexts();
   delete all[key];
   if (form && form.text.trim()) all[key] = form;
-  localStorage.setItem('unsentTexts', JSON.stringify(all));
+  keepValue('unsentTexts', JSON.stringify(all));
 }
 const unsentLogKey = (wp, draftId) => (draftId == null ? wp : `${wp}#${draftId}`);
 
@@ -2022,11 +2069,16 @@ async function submitLog(wp) {
 }
 
 function openSheet(code, html) {
+  state.detail = null;         // set again by renderDetail
   $('sheet-code').textContent = code || '';
   $('sheet-content').innerHTML = html;
   $('sheet').classList.remove('hidden');
+  if (window.GCNative) window.GCNative.ui.sheet(true);
 }
-function closeSheet() { $('sheet').classList.add('hidden'); }
+function closeSheet() {
+  $('sheet').classList.add('hidden');
+  if (window.GCNative) window.GCNative.ui.sheet(false);
+}
 
 /* ---------------- bulk area save (c:geo "store offline") ---------------- */
 
@@ -2235,7 +2287,7 @@ function refreshBaseMapButton() {
 }
 
 async function prefetchTiles(bounds, pill) {
-  const fromZ = Math.max(state.map.getZoom(), 12);
+  const fromZ = Math.max(Math.floor(state.map.getZoom()), 12);
   const urls = tileURLsFor(bounds, fromZ, 16).slice(0, TILE_PREFETCH_CAP);
   let done = 0;
   let inARow = 0;
@@ -2264,6 +2316,7 @@ async function flushPending() {
   if (state.flushing) return;
   state.flushing = true;
   try {
+    if (window.GCNative) { await window.GCNative.logs.flush(); return; }     // sent by the app itself (LogQueue.swift)
     const pending = await DB.pendingLogs();
     const seen = new Set();
     for (const entry of pending || []) {
@@ -2307,6 +2360,13 @@ async function flushPending() {
 
 const LOG_LABELS = { found_it: 'Found it', didnt_find_it: 'DNF', note: 'Note' };
 
+async function deletePendingLog({ wp, id }) {
+  await DB.deletePending(id);
+  keepUnsent(unsentLogKey(wp, id), null);
+  if (state.draftEdit && state.draftEdit.id === id) state.draftEdit = null;
+  refreshPendingInfo();
+}
+
 async function refreshPendingInfo() {
   const pending = (await DB.pendingLogs()) || [];
   $('pending-info').textContent = pending.length ? T('pending_n', pending.length) : T('no_pending');
@@ -2326,10 +2386,7 @@ async function refreshPendingInfo() {
     btn.onclick = async () => {
       const id = Number(btn.dataset.id);
       const entry = pending.find((p) => p.id === id);
-      await DB.deletePending(id);
-      if (entry) keepUnsent(unsentLogKey(entry.wp, id), null);
-      if (state.draftEdit && state.draftEdit.id === id) state.draftEdit = null;
-      refreshPendingInfo();
+      if (entry) deletePendingLog(entry);
     };
   });
   ul.querySelectorAll('.pl-edit').forEach((btn) => {
@@ -2357,6 +2414,7 @@ function updateNavOverlay() {
   const t = state.navTarget;
   const map = state.map;
   if (!map) return;
+  if (nativeMap()) nativeMap().way(herePos(), t);
   if (!t) {
     $('nav-chip').classList.add('hidden');
     if (state.navRing) { map.removeLayer(state.navRing); state.navRing = null; }
@@ -2367,6 +2425,7 @@ function updateNavOverlay() {
   $('nav-chip').classList.remove('hidden');
   $('nav-chip-name').textContent = t.name;
   $('nav-chip-dist').textContent = here ? fmtDist(distanceM(here, t)) : '';
+  if (nativeMap()) return;
   if (!state.navRing) {
     state.navRing = L.circleMarker([t.lat, t.lon], {
       radius: 24, color: '#e53935', weight: 3, fill: false, interactive: false,
@@ -2398,6 +2457,7 @@ function compassToMap() {
 
 function openCompass(target) {
   setNavTarget(target);
+  if (window.GCNative) { window.GCNative.compass(target); return; }      // the app's own screen
   state.compassTarget = target;
   $('compass-name').textContent = target.name;
   $('compass-coords').textContent = `${gcCoords(target.lat, target.lon)}  ⧉`;
@@ -2550,6 +2610,7 @@ async function refreshSaved() {
   $('saved-actions').classList.toggle('hidden', caches.length === 0);
   $('btn-del-found').classList.toggle('hidden', !caches.some((c) => c.found));
   state.savedCaches = caches;
+  if (window.GCNative) window.GCNative.ui.changed();
 }
 
 /* ---------------- GPX export ---------------- */
@@ -2660,7 +2721,11 @@ function buildFilterUI() {
   $('f-maxd').oninput = (e) => { state.filters.maxD = Number(e.target.value); $('f-maxd-val').textContent = e.target.value; };
   $('f-maxt').oninput = (e) => { state.filters.maxT = Number(e.target.value); $('f-maxt-val').textContent = e.target.value; };
 
-  $('btn-filter').onclick = () => { syncFilterUI(); $('filter').classList.remove('hidden'); };
+  $('btn-filter').onclick = () => {
+    if (window.GCNative && window.GCNative.ui.present('filter')) return;
+    syncFilterUI();
+    $('filter').classList.remove('hidden');
+  };
   const close = () => {
     saveFilters();
     applyFilters();
@@ -2691,6 +2756,7 @@ function initTabs() {
       document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
       btn.classList.add('active');
       $(btn.dataset.tab).classList.add('active');
+      if (window.GCNative) window.GCNative.ui.tabbed(btn.dataset.tab);
       if (btn.dataset.tab === 'tab-saved') refreshSaved();
       if (btn.dataset.tab === 'tab-logs') refreshLogsTab();
       if (btn.dataset.tab === 'tab-settings') { refreshStatus(); refreshPendingInfo(); refreshOsmStatus(); }
@@ -2729,7 +2795,7 @@ async function boot() {
     startGeolocation();
     setFollow(true);
     const here = herePos();
-    if (here) state.map.panTo([here.lat, here.lon]);
+    if (here && !nativeMap()) state.map.panTo([here.lat, here.lon]);
   };
   $('btn-radar').onclick = toggleRadar;
   $('btn-savearea').onclick = saveArea;
@@ -2773,8 +2839,7 @@ async function boot() {
       api('/api/offline', {}, 5000).then((st) => { if (!st.ready) showBanner(T('osm_server_missing'), 4500); })
         .catch(() => showBanner(T('osm_not_on_phone'), 4500));
     }
-    state.map.removeLayer(state.tileLayer);
-    state.tileLayer = tileLayerFor(state.mapset, state.config.mapyApiKey).addTo(state.map);
+    reloadBaseLayer();
   };
   $('radar-radius').value = String(state.radar.radius);
   $('radar-radius').onchange = (e) => {
@@ -2799,6 +2864,7 @@ async function boot() {
 
   window.addEventListener('online', flushPending);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flushPending(); });
+  if (window.GCNative) window.GCNative.ui.start().catch(() => {});
   flushPending();
   initUpdatePrompt();
 }
