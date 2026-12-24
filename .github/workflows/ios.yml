@@ -21,7 +21,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 75     # every slow step below has its own, shorter limit: a job stopped here loses its log
+    timeout-minutes: 80     # every slow step below has its own, shorter limit: a job stopped here loses its log
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
@@ -88,7 +88,7 @@ jobs:
           [ $MAP = ok ]
       - name: Unit tests
         if: success() || (failure() && env.ID)
-        timeout-minutes: 23
+        timeout-minutes: 30
         working-directory: ios
         run: |
           sh tests/watch.sh "$PWD/watch-tests.log" & WATCH=$!
@@ -96,8 +96,13 @@ jobs:
           # After the long run above the test runner did not get a connection; a fresh start helps.
           within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           within 60 xcrun simctl shutdown "$ID" || true; within 120 xcrun simctl boot "$ID" || true; within 300 xcrun simctl bootstatus "$ID" -b > /dev/null
-          within 900 xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Debug -destination "id=$ID" \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO test -quiet
+          tests() { within 720 xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Debug -destination "id=$ID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO test -quiet 2>&1 | tee tests.log; }
+          set -o pipefail
+          if tests; then exit 0; fi
+          # A slow simulator may miss the start of the tests. Only that is worth a second try; a failed test is not.
+          grep -q 'hung before establishing connection' tests.log || exit 1
+          tests
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: simulator, path: "ios/*.png\nios/*.log", if-no-files-found: ignore }

@@ -22,6 +22,7 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
     private var reported = ""
     #if DEBUG
     private var lastProbe = ""
+    private var frames = 0
     private var notes: [String] = []                        // for SelfTest: what went wrong, and the pictures asked for
     #endif
 
@@ -206,6 +207,10 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
         return image
     }
 
+    #if DEBUG
+    func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) { frames += 1 }
+    #endif
+
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { report() }
 
     // The first place on screen, and a change of size, are not a "region change".
@@ -242,7 +247,7 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
             let tip = view.convert(view.centerCoordinate, toPointTo: view)
             tap(CGPoint(x: tip.x, y: tip.y - 20))
         }
-        var found: [String: Any] = ["water": count("water"), "pins": count("pins"), "clusters": count("clusters"),
+        var found: [String: Any] = ["water": count("water"), "pins": count("pins"), "clusters": count("clusters"), "frames": frames,
                                     "card": screen?.card?.id ?? "", "credits": credits.map(\.title).joined(separator: " ")]
         if more {       // to read when something is missing
             let source = view.style?.source(withIdentifier: MapStyle.pins) as? MLNShapeSource

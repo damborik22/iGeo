@@ -48,15 +48,18 @@ enum SelfTest {
           $('mapset').value = 'osm'; $('mapset').onchange({ target: $('mapset') });
           const probe = (args = {}) => window.webkit.messageHandlers.native.postMessage({ name: 'mapProbe', args });
           const until = async (ok) => { let now; for (let i = 0; i < 120; i++) { now = await probe(); if (ok(now)) return true; await new Promise((r) => setTimeout(r, 500)); } out.probe = now; return false; };
-          out.drawn = await until((now) => now.water > 0);
+          // A map at rest must not be drawn again and again: that costs battery.
+          out.frames = {};
+          const rest = async (name) => { await new Promise((r) => setTimeout(r, 2000)); const before = (await probe()).frames; await new Promise((r) => setTimeout(r, 6000)); out.frames[name] = (await probe()).frames - before; };
+          out.drawn = await until((now) => now.water > 0); await rest('map');
           out.credit = /OpenStreetMap/.test((await probe()).credits);
           const center = state.map.getCenter();       // traditional: others are filtered out at first
           ingestCaches([{ wp: 'GCPIN', name: 'Pin test', type: 'traditional', status: 'enabled', found: false, lat: center.lat, lon: center.lng, difficulty: 2, terrain: 1.5, size: 'small' }], false);
-          out.pin = await until((now) => now.pins > 0);
-          if (out.pin) { await probe({ tap: true }); out.card = await until((now) => now.card === 'GCPIN'); }
+          out.pin = await until((now) => now.pins > 0); await rest('pin');
+          if (out.pin) { await probe({ tap: true }); out.card = await until((now) => now.card === 'GCPIN'); await rest('card'); }
           // a group of two, beside it: its picture is made when MapLibre asks for it
           ingestCaches([1, 2].map((i) => ({ wp: `GCGROUP${i}`, name: 'Group test', type: 'traditional', status: 'enabled', found: false, lat: center.lat + 0.006, lon: center.lng + i / 1e5 })), false);
-          out.group = await until((now) => now.clusters > 0);
+          out.group = await until((now) => now.clusters > 0); await rest('group');
           out.last = await probe({ more: true });
         } catch (e) { out.error = String(e); }
         return JSON.stringify(out);
