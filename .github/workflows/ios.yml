@@ -40,10 +40,9 @@ jobs:
           sim() { within 120 xcrun simctl "$@"; }
           sh tests/watch.sh "$PWD/watch.log" & WATCH=$!
           trap 'set +e; kill $WATCH; cat watch.log; grep MAPPROBE app.log offline.log | tail -40' EXIT
-          ID=$(xcrun simctl list devices available -j | python3 -c "
-          import json,sys
-          d=[x for v in json.load(sys.stdin)['devices'].values() for x in v if x['name'].startswith('iPhone')]
-          print(d[0]['udid'])")
+          # A small screen: this Mac has no real graphics card, and on a large one the
+          # drawing of the map with its blurred buttons falls behind and fills the memory.
+          ID=$(xcrun simctl create check "iPhone SE (3rd generation)" || xcrun simctl create check "iPhone 16e")
           echo "ID=$ID" >> "$GITHUB_ENV"
           within 300 xcrun simctl boot "$ID"; within 720 xcrun simctl bootstatus "$ID" -b > boot.log || { tail -5 boot.log; echo "::error::The simulator did not start"; exit 1; }
           sim spawn "$ID" defaults write -g AppleLanguages -array cs
@@ -59,13 +58,15 @@ jobs:
           # the offline map: downloaded with the button, read by ranges, drawn
           offline() { grep OFFLINEMAP "$1"; echo "::notice::$(grep OFFLINEMAP "$1" | cut -c1-3500)"; for want in '"stored":true' '"range":"206 bytes 0-6/[0-9]* PMTiles"' '"drawn":true' '"credit":true' '"pin":true' '"card":true' '"group":true' "$2"; do
             grep OFFLINEMAP "$1" | grep -q "$want" || { echo "missing: $want"; return 1; }; done; }
-          # No pictures of the screen here: taking one with the map on it can make the
-          # simulator's drawing process grow to 6 GB, which freezes the Mac.
+          # No pictures of the screen here: each one is more work for the simulator's
+          # drawing process, which grew to 6 GB with the map on screen and froze the Mac.
           # a wrong map fails the check only at the end: a Mac is hard to get, so see the rest too
           MAP=ok; offline app.log '"before":false' || MAP=wrong
           # radar: alert while another app is in front, then hand over and switch off
           wait_for() { for i in $(seq 1 30); do grep -q "$1" app.log && return; sleep 2; done; echo "missing: $1"; tail -40 app.log; exit 1; }
           wait_for '^RADAR-ON {"chime":[tf].*"on":true'
+          # an animation without end over the map costs battery, and filled this Mac's memory
+          grep -q '^RADAR-ON .*"moving":\[\]' app.log || { echo "::warning::$(grep '^RADAR-ON' app.log | cut -c1-600)"; MAP=wrong; }
           sim launch "$ID" com.apple.Preferences
           sleep 40      # longer than iOS lets an ordinary app keep running
           if grep -q RADAR-ALERT app.log; then echo 'alerted too early'; exit 1; fi

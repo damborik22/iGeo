@@ -28,7 +28,8 @@ enum SelfTest {
         ingestCaches([{ wp: 'GCRADAR', name: 'Radar test', type: 'traditional', status: 'enabled', found: false, lat: 50.1, lon: 14.4 }], false);
         await toggleRadar();
         const chime = await GCNative.radar.chime().catch((e) => `failed: ${e.message}`);
-        return JSON.stringify({ chime, on: state.radar.on, banner: document.getElementById('map-banner')?.textContent });
+        const { moving } = await window.webkit.messageHandlers.native.postMessage({ name: 'mapProbe', args: { more: true } });
+        return JSON.stringify({ chime, on: state.radar.on, banner: document.getElementById('map-banner')?.textContent, moving });
         """)
     }
 

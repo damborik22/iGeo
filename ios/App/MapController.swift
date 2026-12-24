@@ -199,6 +199,10 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
         showSelected()
     }
 
+    func mapView(_ mapView: MLNMapView, viewFor annotation: MLNAnnotation) -> MLNAnnotationView? {
+        annotation is MLNUserLocation ? PositionDot(reuseIdentifier: nil) : nil
+    }
+
     func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? {
         let image = PinPicture.image(named: imageName)
         #if DEBUG
@@ -257,10 +261,20 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
             found["source"] = source?.features(matching: nil).count ?? -1
             found["at"] = "\(view.centerCoordinate.latitude) \(view.centerCoordinate.longitude) \(view.zoomLevel) \(view.bounds.size)"
             found["notes"] = notes
+            found["moving"] = view.window.map { moving($0.layer) } ?? []
         }
         let line = "\(found["water"]!) \(found["pins"]!) \(found["clusters"]!) \(found["card"]!) notes: \(notes.count)"
         if line != lastProbe { lastProbe = line; print("MAPPROBE", Date().formatted(date: .omitted, time: .standard), line, notes.last ?? ""); fflush(stdout) }
         return found
+    }
+
+    /// Whose animations never end: they cost battery for as long as the map is shown.
+    private func moving(_ layer: CALayer) -> [String] {
+        guard !layer.isHidden, layer.opacity > 0 else { return [] }
+        let endless = (layer.animationKeys() ?? []).contains { key in
+            layer.animation(forKey: key).map { $0.repeatCount > 1000 || $0.repeatDuration > 1000 } ?? false
+        }
+        return (endless ? ["\(layer.delegate.map { "\(type(of: $0))" } ?? "?") \(layer.superlayer?.delegate.map { "\(type(of: $0))" } ?? "?")"] : []) + (layer.sublayers ?? []).flatMap(moving)
     }
 
     private func note(_ text: String) {
