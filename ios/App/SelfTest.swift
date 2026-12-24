@@ -11,7 +11,6 @@ enum SelfTest {
     static func run(_ webView: WKWebView) async {
         try? await Task.sleep(for: .seconds(6))
         await report("OFFLINEMAP", webView, offlineMap)
-        picture(webView.window)
         await report("SELFTEST", webView, """
         const out = { lang: navigator.language, map: !!state.map, native: document.documentElement.classList.contains('native-ui'), tabs: document.querySelectorAll('#tabbar button').length };
         await DB.saveCache({ wp: 'GCTEST', name: 'x' }); out.db = !!(await DB.getCache('GCTEST')); await DB.deleteCache('GCTEST');
@@ -31,14 +30,6 @@ enum SelfTest {
         const chime = await GCNative.radar.chime().catch((e) => `failed: ${e.message}`);
         return JSON.stringify({ chime, on: state.radar.on, banner: document.getElementById('map-banner')?.textContent });
         """)
-    }
-
-    /// CI copies it out of the app.
-    @MainActor
-    private static func picture(_ window: UIWindow?) {
-        guard let window else { return }
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
-        try? image.pngData()?.write(to: .documentsDirectory.appending(path: "selftest.png"))
     }
 
     /// Downloads the made-up map from ios/tests/map_fixture.py with the real

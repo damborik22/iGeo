@@ -9,7 +9,6 @@ while sleep 4; do
   top -l 1 -n 7 -o mem -stats pid,mem,cmprs,cpu,command | tail -7 > top.txt
   [ $((n % 4)) != 0 ] || { date -u "+%T $(sysctl -n vm.swapusage) $(df -m /System/Volumes/Data | awk 'END { print "disk free: " $4 " MB" }')"; cat top.txt; } >> "$1"
   n=$((n + 1))
-  echo "$(date -u +%T) $(awk '/SimRender|iGeo/ { print $5, $2 }' top.txt | xargs)" >> "$1"
   while read -r pid mem _; do
     case $mem in *G*) mem=$((${mem%%G*} * 1024 + 1)) ;; *M*) mem=${mem%%M*} ;; *) continue ;; esac
     [ "$mem" -gt $LIMIT ] || continue

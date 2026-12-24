@@ -59,10 +59,8 @@ jobs:
           # the offline map: downloaded with the button, read by ranges, drawn
           offline() { grep OFFLINEMAP "$1"; echo "::notice::$(grep OFFLINEMAP "$1" | cut -c1-3500)"; for want in '"stored":true' '"range":"206 bytes 0-6/[0-9]* PMTiles"' '"drawn":true' '"credit":true' '"pin":true' '"card":true' '"group":true' "$2"; do
             grep OFFLINEMAP "$1" | grep -q "$want" || { echo "missing: $want"; return 1; }; done; }
-          # Taken by the app itself: "simctl io screenshot" of the map made the simulator's
-          # drawing process grow to 6 GB, which froze the Mac.
-          picture() { cp "$(sim get_app_container "$ID" cz.damborik.igeo data)/Documents/selftest.png" "$1" || true; }
-          picture screen.png
+          # No pictures of the screen here: taking one with the map on it can make the
+          # simulator's drawing process grow to 6 GB, which freezes the Mac.
           # a wrong map fails the check only at the end: a Mac is hard to get, so see the rest too
           MAP=ok; offline app.log '"before":false' || MAP=wrong
           # radar: alert while another app is in front, then hand over and switch off
@@ -84,9 +82,7 @@ jobs:
           SIMCTL_CHILD_SELFTEST=1 SIMCTL_CHILD_OFFLINE_MAP_URL=$MAP_URL xcrun simctl launch --console-pty "$ID" cz.damborik.igeo > offline.log 2>&1 &
           for i in $(seq 1 72); do sleep 5; grep -q SELFTEST offline.log && break; done
           grep -q SELFTEST offline.log || { tail -20 offline.log; within 60 sample iGeo 2 -mayDie -file /dev/stdout | head -120 | cut -c1-200; }
-          picture offline.png
           offline offline.log '"before":true' || MAP=wrong
-          python3 tests/water.py offline.png || echo "::warning::The picture of the offline map does not show its water"
           [ $MAP = ok ]
       - name: Unit tests
         if: success() || (failure() && env.ID)
@@ -107,7 +103,7 @@ jobs:
           tests
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: simulator, path: "ios/*.png\nios/*.log", if-no-files-found: ignore }
+        with: { name: simulator, path: "ios/*.log", if-no-files-found: ignore }
 
       # Same machine on purpose: a second macOS runner is often not available.
       - name: Are the Apple secrets set?
