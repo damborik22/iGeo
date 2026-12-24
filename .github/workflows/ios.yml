@@ -39,7 +39,7 @@ jobs:
           within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           sim() { within 120 xcrun simctl "$@"; }
           sh tests/watch.sh "$PWD/watch.log" & WATCH=$!
-          trap 'set +e; kill $WATCH; cat watch.log; grep MAPPROBE app.log | tail -40' EXIT
+          trap 'set +e; kill $WATCH; cat watch.log; grep MAPPROBE app.log offline.log | tail -40' EXIT
           ID=$(xcrun simctl list devices available -j | python3 -c "
           import json,sys
           d=[x for v in json.load(sys.stdin)['devices'].values() for x in v if x['name'].startswith('iPhone')]
@@ -78,9 +78,10 @@ jobs:
           wait_for '^RADAR-CARD Radar test 35 m J near:true left:0'     # the lock screen
           grep RADAR app.log
           # the offline map once more after a restart, with nothing left to download from
-          kill $FIXTURE; sim terminate "$ID" cz.damborik.igeo || true
+          kill $FIXTURE; sim terminate "$ID" com.apple.Preferences || true; sim terminate "$ID" cz.damborik.igeo || true
           SIMCTL_CHILD_SELFTEST=1 SIMCTL_CHILD_OFFLINE_MAP_URL=$MAP_URL xcrun simctl launch --console-pty "$ID" cz.damborik.igeo > offline.log 2>&1 &
           for i in $(seq 1 72); do sleep 5; grep -q SELFTEST offline.log && break; done
+          grep -q SELFTEST offline.log || { tail -20 offline.log; within 60 sample iGeo 2 -mayDie -file /dev/stdout | head -120 | cut -c1-200; }
           sim io "$ID" screenshot offline.png
           offline offline.log '"before":true' || MAP=wrong
           python3 tests/water.py offline.png || MAP=wrong
@@ -94,7 +95,7 @@ jobs:
           trap 'set +e; kill $WATCH; cat watch-tests.log' EXIT
           # After the long run above the test runner did not get a connection; a fresh start helps.
           within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
-          within 60 xcrun simctl shutdown "$ID" || true; within 60 xcrun simctl boot "$ID"; within 300 xcrun simctl bootstatus "$ID" -b > /dev/null
+          within 60 xcrun simctl shutdown "$ID" || true; within 120 xcrun simctl boot "$ID" || true; within 300 xcrun simctl bootstatus "$ID" -b > /dev/null
           within 900 xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Debug -destination "id=$ID" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO test -quiet
       - uses: actions/upload-artifact@v4

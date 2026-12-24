@@ -50,8 +50,8 @@ enum SelfTest {
           const until = async (ok) => { let now; for (let i = 0; i < 120; i++) { now = await probe(); if (ok(now)) return true; await new Promise((r) => setTimeout(r, 500)); } out.probe = now; return false; };
           out.drawn = await until((now) => now.water > 0);
           out.credit = /OpenStreetMap/.test((await probe()).credits);
-          const center = state.map.getCenter();
-          ingestCaches([{ wp: 'GCPIN', name: 'Pin test', type: 'mystery', status: 'enabled', found: false, lat: center.lat, lon: center.lng, difficulty: 2, terrain: 1.5, size: 'small' }], false);
+          const center = state.map.getCenter();       // traditional: others are filtered out at first
+          ingestCaches([{ wp: 'GCPIN', name: 'Pin test', type: 'traditional', status: 'enabled', found: false, lat: center.lat, lon: center.lng, difficulty: 2, terrain: 1.5, size: 'small' }], false);
           out.pin = await until((now) => now.pins > 0);
           if (out.pin) { await probe({ tap: true }); out.card = await until((now) => now.card === 'GCPIN'); }
           // a group of two, beside it: its picture is made when MapLibre asks for it
