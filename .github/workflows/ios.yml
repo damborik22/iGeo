@@ -1,7 +1,9 @@
 name: iPhone app
 
 # Every change (started by ios-start.yml): compile and run it in a simulator.
-# On master, once the Apple secrets exist: also upload to TestFlight.
+# On master, once the Apple secrets exist: also upload to TestFlight. A merge that brings
+# exactly what passed on its branch is not run in a simulator again: that is the part
+# which sometimes freezes GitHub's Mac, and then nothing would be uploaded.
 # Monthly: upload a fresh build, because TestFlight builds expire after 90 days.
 # (Keep the renewal in this file: build numbers come from its run counter.)
 # ios-retry.yml retries when GitHub has no free Mac, and reports a failed renewal or upload.
@@ -12,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   # a push must not cancel a renewal that is under way
@@ -24,14 +27,26 @@ jobs:
     timeout-minutes: 80     # every slow step below has its own, shorter limit: a job stopped here loses its log
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - name: Did this pass on its branch already?
+        id: passed
+        if: github.ref == 'refs/heads/master' && github.event_name != 'schedule'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          BRANCH=$(git rev-parse -q --verify 'HEAD^2') || exit 0      # not a merge
+          git diff --quiet "$BRANCH" HEAD -- ios web/static .github/workflows/ios.yml || exit 0
+          N=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ios.yml/runs" -f head_sha="$BRANCH" -f status=success --jq .total_count) || exit 0
+          if [ "$N" -gt 0 ]; then echo "yes=1" >> "$GITHUB_OUTPUT"; echo "::notice::Checked on its branch as $BRANCH"; fi
       - run: brew install xcodegen
       - run: sh ios/build-web.sh && cd ios && xcodegen generate
       - name: Build for simulator
+        if: ${{ !steps.passed.outputs.yes }}
         working-directory: ios
         run: |
           xcodebuild -project iGeo.xcodeproj -scheme iGeo -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build -quiet
       - name: Run in simulator
+        if: ${{ !steps.passed.outputs.yes }}
         timeout-minutes: 32
         working-directory: ios
         run: |
@@ -86,7 +101,7 @@ jobs:
           offline offline.log '"before":true' || MAP=wrong
           [ $MAP = ok ]
       - name: Unit tests
-        if: success() || (failure() && env.ID)
+        if: ${{ !steps.passed.outputs.yes && (success() || (failure() && env.ID)) }}
         timeout-minutes: 30
         working-directory: ios
         run: |
