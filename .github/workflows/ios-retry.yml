@@ -1,7 +1,8 @@
 name: iPhone app retry
 
 # GitHub drops a job when no Mac is free for 15 minutes. This starts such a run
-# again, up to 9 times after a push and 4 times otherwise. If a monthly renewal or a build on master still fails,
+# again, up to 9 times after a push and 4 times otherwise. If a monthly renewal
+# or a build on master still fails,
 # it opens an issue.
 # Called by ios-start.yml after a push; starts by itself after a monthly renewal
 # or a build that somebody started by hand.

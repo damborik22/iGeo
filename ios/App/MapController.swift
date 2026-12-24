@@ -90,7 +90,7 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
             if view.userTrackingMode != mode { view.userTrackingMode = mode }
         case "mapLicenses": return try String(contentsOf: Self.assets.appendingPathComponent("licenses.txt"), encoding: .utf8)
         #if DEBUG
-        case "mapProbe": return probe(tapsCenter: args["tap"] as? Bool ?? false)
+        case "mapProbe": return probe(tapsCenter: args["tap"] as? Bool ?? false, more: args["more"] as? Bool ?? false)
         #endif
         default: return nil
         }
@@ -235,18 +235,24 @@ final class MapController: NSObject, ObservableObject, MLNMapViewDelegate, UIGes
 
     #if DEBUG
     /// For SelfTest: what is really drawn.
-    private func probe(tapsCenter: Bool) -> [String: Any] {
+    private func probe(tapsCenter: Bool, more: Bool) -> [String: Any] {
         func count(_ layer: String) -> Int { view.visibleFeatures(in: view.bounds, styleLayerIdentifiers: [layer]).count }
         if tapsCenter {
             let tip = view.convert(view.centerCoordinate, toPointTo: view)
             tap(CGPoint(x: tip.x, y: tip.y - 20))
         }
-        let source = view.style?.source(withIdentifier: MapStyle.pins) as? MLNShapeSource
-        return ["water": count("water"), "pins": count("pins"), "card": screen?.card?.id ?? "", "credits": credits.map(\.title).joined(separator: " "),
-                // only to read when something is missing
-                "clusters": count("clusters"), "all": view.visibleFeatures(in: view.bounds).count, "ready": isStyleReady,
-                "shape": (shapes[MapStyle.pins] as? MLNShapeCollection)?.shapes.count ?? -1, "source": source?.features(matching: nil).count ?? -1,
-                "at": "\(view.centerCoordinate.latitude) \(view.centerCoordinate.longitude) \(view.zoomLevel)", "size": "\(view.bounds.size)", "notes": notes]
+        var found: [String: Any] = ["water": count("water"), "pins": count("pins"), "clusters": count("clusters"),
+                                    "card": screen?.card?.id ?? "", "credits": credits.map(\.title).joined(separator: " ")]
+        if more {       // to read when something is missing
+            let source = view.style?.source(withIdentifier: MapStyle.pins) as? MLNShapeSource
+            found["all"] = view.visibleFeatures(in: view.bounds).count
+            found["ready"] = isStyleReady
+            found["shape"] = (shapes[MapStyle.pins] as? MLNShapeCollection)?.shapes.count ?? -1
+            found["source"] = source?.features(matching: nil).count ?? -1
+            found["at"] = "\(view.centerCoordinate.latitude) \(view.centerCoordinate.longitude) \(view.zoomLevel) \(view.bounds.size)"
+            found["notes"] = notes
+        }
+        return found
     }
 
     private func note(_ text: String) {

@@ -57,7 +57,7 @@ enum SelfTest {
           // a group of two, beside it: its picture is made when MapLibre asks for it
           ingestCaches([1, 2].map((i) => ({ wp: `GCGROUP${i}`, name: 'Group test', type: 'traditional', status: 'enabled', found: false, lat: center.lat + 0.006, lon: center.lng + i / 1e5 })), false);
           out.group = await until((now) => now.clusters > 0);
-          out.last = await probe();
+          out.last = await probe({ more: true });
         } catch (e) { out.error = String(e); }
         return JSON.stringify(out);
         """
