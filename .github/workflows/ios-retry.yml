@@ -1,7 +1,7 @@
 name: iPhone app retry
 
 # GitHub drops a job when no Mac is free for 15 minutes. This starts such a run
-# again, up to 4 times. If a monthly renewal or a build on master still fails,
+# again, up to 9 times after a push and 4 times otherwise. If a monthly renewal or a build on master still fails,
 # it opens an issue.
 # Called by ios-start.yml after a push; starts by itself after a monthly renewal
 # or a build that somebody started by hand.
@@ -35,7 +35,9 @@ jobs:
       BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.id || github.event.workflow_run.id }}
-      WAITS: 5 15 30 60 # minutes before each try
+      # Minutes before each try. After a push nobody gets an email about a dropped one,
+      # so there are more of them; all must fit into the 300 minutes below, with a build.
+      WAITS: ${{ inputs.id && '2 2 2 5 5 5 10 10 10' || '5 15 30 60' }}
     steps:
       - name: Start dropped builds again
         timeout-minutes: 300
@@ -67,8 +69,8 @@ jobs:
           done
           if dropped; then
             # a failure here would only be one more email
-            if [ -n "$CALLED" ]; then echo "::warning::No Mac was free in 5 tries"; exit 0; fi
-            echo "::error::No Mac was free in 5 tries"; exit 1
+            if [ -n "$CALLED" ]; then echo "::warning::No Mac was free in any try"; exit 0; fi
+            echo "::error::No Mac was free in any try"; exit 1
           fi
 
       - name: Report a failed renewal or upload
