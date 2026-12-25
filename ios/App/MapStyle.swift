@@ -75,7 +75,7 @@ enum MapStyle {
 
 /// What is on the map besides the map, as ios/web/ui.js describes it.
 struct MapScreen: Decodable, Equatable {
-    struct Texts: Decodable, Equatable { var search, clear, list, filters, more, locate, nearest, radar, live, save, close: String }
+    struct Texts: Decodable, Equatable { var search, clear, list, filters, locate, nearest, radar, live, save, close: String }
     struct Target: Decodable, Equatable { var name, distance: String }
     struct Place: Decodable, Equatable, Identifiable {
         var id, title: String

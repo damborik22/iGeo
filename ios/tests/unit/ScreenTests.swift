@@ -70,7 +70,7 @@ final class ScreenTests: XCTestCase {
         let map = MapController()
         func screen(_ more: String) -> String {
             """
-            {"texts":{"search":"GC kód, místo nebo souřadnice","clear":"x","list":"Seznam","filters":"Filtry","more":"Další","locate":"Poloha","nearest":"Nejbližší","radar":"Radar","live":"Načítat","save":"Uložit","close":"Zavřít"},
+            {"texts":{"search":"GC kód, místo nebo souřadnice","clear":"x","list":"Seznam","filters":"Filtry","locate":"Poloha","nearest":"Nejbližší","radar":"Radar","live":"Načítat","save":"Uložit","close":"Zavřít"},
              "filterCount":2,"isRadarOn":true,"isLive":true,"isFollowing":true,\(more)}
             """
         }
